@@ -24,6 +24,25 @@ from utils import (
 Log = logging.getLogger(__name__)
 
 
+def _invalidate_post_caches(*post_ids: int | None) -> None:
+    """Drop cached feeds and post lists after a post changes.
+
+    Feeds and profile lists are cached for 100 s per viewer, so without this
+    a like, a new post or a delete stays invisible until the cache expires.
+    """
+    patterns = ["home_feed:*", "home_feed_followings:*", "user_posts:*"]
+    for post_id in post_ids:
+        if post_id:
+            patterns.append(f"post:{post_id}:*")
+            patterns.append(f"post-users:/api/v1/posts/{post_id}/*")
+    try:
+        for pattern in patterns:
+            for key in redis_client.scan_iter(pattern):
+                redis_client.delete(key)
+    except Exception as e:  # A cache problem must not fail the write
+        Log.warning(f"Cache invalidation failed: {e}")
+
+
 def _get_home_feed(
     offset: int = 0,
     limit: int = 10,

@@ -48,7 +48,7 @@ from utils import (
     fname,
 )
 
-from .feed_repository import _query_posts
+from .feed_repository import _invalidate_post_caches, _query_posts
 
 Log = logging.getLogger(__name__)
 
@@ -88,6 +88,7 @@ def _create_post(
         session.add(new_post)
         session.commit()
         session.refresh(new_post)
+        _invalidate_post_caches(parent_post_id)
 
         # Create reply, mention notifications for the users being replied to
         add_task_in_queue(
@@ -139,6 +140,7 @@ def _post_toggle_like(session_user_id: int, post_id: int):
             like_post = Likes(post_id=post_id, user_id=session_user_id)
             session.add(like_post)
             session.commit()
+            _invalidate_post_caches(post_id)
             # Notify the post owner
             add_task_in_queue(functools.partial(like, post_id, session_user_id))
             return SuccessResponse(
@@ -153,6 +155,7 @@ def _post_toggle_like(session_user_id: int, post_id: int):
             )
             session.execute(de_like)
             session.commit()
+            _invalidate_post_caches(post_id)
             return SuccessResponse(
                 data={"is_liked": False},
                 message="Post like removed successfully",
@@ -179,6 +182,7 @@ def _post_toggle_bookmark(session_user_id: int, post_id: int):
             bookmark_post = Bookmark(post_id=post_id, user_id=session_user_id)
             session.add(bookmark_post)
             session.commit()
+            _invalidate_post_caches(post_id)
             return SuccessResponse(
                 data={"is_bookmarked": True},
                 message="Post bookmarked successfully",
@@ -192,6 +196,7 @@ def _post_toggle_bookmark(session_user_id: int, post_id: int):
             )
             session.execute(de_like)
             session.commit()
+            _invalidate_post_caches(post_id)
             return SuccessResponse(
                 data={"is_bookmarked": False},
                 message="Post bookmark removed successfully",
@@ -229,6 +234,8 @@ def _delete_post(post_id: int, session_user_id: int):
         post.is_deleted = True
         post.deleted_at = datetime_utc()
         session.commit()
+        # Drop cached copies of this post and the lists that show it
+        _invalidate_post_caches(post_id)
     except AppError:
         session.rollback()
         raise
@@ -254,6 +261,7 @@ def _repost_post(post_id: int, session_user_id: int):
             )
             session.execute(stmt)
             session.commit()
+            _invalidate_post_caches(post_id)
             add_task_in_queue(
                 functools.partial(
                     repost_interface,
@@ -271,6 +279,7 @@ def _repost_post(post_id: int, session_user_id: int):
             repost = Reposts(post_id=post_id, user_id=session_user_id)
             session.add(repost)
             session.commit()
+            _invalidate_post_caches(post_id)
             return SuccessResponse(
                 data={"is_reposted": True},
                 message="Post reposted successfully",
@@ -319,6 +328,8 @@ def _update_post(
         stmt = update(Posts).where(Posts.id == post_id).values(update_value)
         session.execute(stmt)
         session.commit()
+        # Drop cached copies of this post and the lists that show it
+        _invalidate_post_caches(post_id)
     except AppError:
         session.rollback()
         raise
@@ -786,6 +797,7 @@ def _mark_post_as_template(session_user_id: int, post_id: int):
             post.is_template = True
         session.commit()
         session.refresh(post)
+        _invalidate_post_caches(post_id)
 
         return SuccessResponse(
             data={"is_template": post.is_template},

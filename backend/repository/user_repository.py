@@ -64,6 +64,10 @@ def _add_follower(session_user_id: int, user_id: int):
             new_follower = Follower(user_id=user_id, follower_id=session_user_id)
             session.add(new_follower)
             session.commit()
+            for key in redis_client.scan_iter(
+                f"home_feed_followings:{session_user_id}:*"
+            ):
+                redis_client.delete(key)
 
             # Notify the user that they are being followed
             add_task_in_queue(functools.partial(follow, user_id, session_user_id))
@@ -126,6 +130,10 @@ def _remove_follower(
             )
         session.execute(stmt)
         session.commit()
+        for key in redis_client.scan_iter(
+            f"home_feed_followings:{session_user_id}:*"
+        ):
+            redis_client.delete(key)
         return SuccessResponse(
             data={"is_following": False},
             status_code=201,
