@@ -142,17 +142,20 @@ def _search_prediction(text: str):
 def _trending_hashtags():
     session = SessionLocal()
     try:
+        # Real hashtags (#word) from public, non-deleted posts, returned without '#'.
+        # The regex is bound as a parameter: inside a text() literal, ':alnum' would
+        # be parsed by SQLAlchemy as a bind parameter.
         stmt = """
-        SELECT
-            word,
-            ndoc
-        FROM ts_stat(
-            'SELECT to_tsvector(''english'', text) FROM posts'
-        )
-        ORDER BY ndoc DESC
-        LIMIT 20;
+        SELECT lower(m[1]) AS word, COUNT(*) AS occur
+        FROM posts p, LATERAL regexp_matches(p.text, :hashtag_pattern, 'g') AS m
+        WHERE p.is_deleted IS FALSE AND p.visibility IS TRUE AND p.text IS NOT NULL
+        GROUP BY 1
+        ORDER BY occur DESC, word ASC
+        LIMIT 20
         """
-        result = session.execute(text(stmt)).all()
+        result = session.execute(
+            text(stmt), {"hashtag_pattern": "#([[:alnum:]_]+)"}
+        ).all()
 
         trending_hashtags = [{"word": row[0], "occur": row[1]} for row in result]
         return SuccessResponse(
