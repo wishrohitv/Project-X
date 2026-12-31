@@ -352,12 +352,13 @@ def _update_user(
             user.name = name
             session.commit()
 
+        # An empty string clears bio / country
         update_obj = {}
-        if bio:
+        if bio is not None:
             update_obj["bio"] = bio
-        if age:
+        if age is not None:
             update_obj["age"] = age
-        if country:
+        if country is not None:
             update_obj["country"] = country
 
         if update_obj:

@@ -78,6 +78,13 @@ def users_update_info(logged_user: LoggedUser, *args, **kwargs):
     country = body.get("country")
     age = body.get("age")
 
+    # Accept a JSON number or a numeric string (the app sends age as a string)
+    if age is not None:
+        if isinstance(age, str) and age.strip().isdecimal():
+            age = int(age.strip())
+        elif isinstance(age, bool) or not isinstance(age, int):
+            raise BadRequestError("age must be a number")
+
     return _update_user(
         session_user_id=session_user_id,
         name=name,
