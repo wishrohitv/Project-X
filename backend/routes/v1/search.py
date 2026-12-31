@@ -72,15 +72,22 @@ def trending():
     route.trending_posts.route_name, methods=route.trending_posts.methods
 )
 @rate_limiter_middleware(route.trending_posts, limit=12)
-def trending_posts(hash_tag: str):
+@verify_request_middleware(route.trending_posts)
+def trending_posts(logged_user: LoggedUser | None, hash_tag: str):
     """
     Trending posts
     Fetch post by filtering post text
+    Optional auth: logged in users get their real is_liked/is_bookmarked/is_reposted
     """
-    limit = request.args.get("limit", default=10)
-    offset = request.args.get("offset", default=0)
+    session_user_id = logged_user.user_id if logged_user else None
+    limit = request.args.get("limit", default=10, type=int)
+    offset = request.args.get("offset", default=0, type=int)
 
-    if int(limit) > 10 or int(offset) > 10:
-        raise BadRequestError("Invalid limit or offset")
+    if limit < 1 or limit > 10 or offset < 0:
+        raise BadRequestError(
+            "limit must be between 1 and 10 and offset can't be negative"
+        )
 
-    return _posts_by_hashtag(hash_tag, int(limit), int(offset))
+    return _posts_by_hashtag(
+        hash_tag, limit=limit, offset=offset, session_user_id=session_user_id
+    )

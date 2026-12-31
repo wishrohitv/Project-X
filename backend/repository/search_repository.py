@@ -167,5 +167,12 @@ def _trending_hashtags():
         session.close()
 
 
-def _posts_by_hashtag(hashtag: str, limit: int = 10, offset: int = 0):
-    return _search_by_posts(hashtag, limit, offset)
+def _posts_by_hashtag(
+    hashtag: str,
+    limit: int = 10,
+    offset: int = 0,
+    session_user_id: int | None = None,
+):
+    # Clients may send the tag with its leading '#'
+    tag = hashtag.removeprefix("#")
+    return _search_by_posts(tag, limit, offset, session_user_id)

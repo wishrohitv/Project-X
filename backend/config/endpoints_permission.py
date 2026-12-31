@@ -427,6 +427,7 @@ class API_ENDPOINTS:
         route_name="/trending/<string:hash_tag>/post",
         role_permission=[ROLE.USER, ROLE.SUPER_ADMIN, ROLE.MODERATOR],
         methods=["GET"],
+        partial_access=True,
     )
 
     # Password reset (no auth middleware). Keep new entries at the end:
