@@ -301,8 +301,8 @@ def _update_post(
     post_id: int,
     session_user_id: int,
     title: str | None = None,
-    tags: str | None = None,
-    age_rating: AgeRating | None = None,
+    tags: str | list[str] | None = None,
+    age_rating: str | AgeRating | None = None,
     category: int | None = None,
     visibility: bool | None = None,
 ):
@@ -317,9 +317,13 @@ def _update_post(
         if title:
             update_value["text"] = title
         if tags:
-            update_value["tags"] = tags
+            # Accept a list of tags as well as a plain string
+            update_value["tags"] = json.dumps(tags) if isinstance(tags, list) else tags
         if age_rating:
-            update_value["age_rating"] = age_rating
+            # The enum is stored by member name ("pg13" / "nsfw"), so "NSFW" -> "nsfw"
+            update_value["age_rating"] = (
+                age_rating.lower() if isinstance(age_rating, str) else age_rating
+            )
         if category:
             update_value["category"] = category
         if visibility is not None:
