@@ -52,6 +52,31 @@ def init_db_setup():
         session.commit()
 
     # _______________
+    # The two blocks above only run on an empty database. Routes declared
+    # later (for example /trending/people) get their endpoint and
+    # accessibility rows here, so their role check works everywhere.
+    known_endpoints = {
+        (row.endpoint, tuple(row.methods or []))
+        for row in session.query(Endpoint).all()
+    }
+    for routeAccess in API_ENDPOINTS().api_endpoints.values():
+        if (routeAccess.route_name, tuple(routeAccess.methods)) in known_endpoints:
+            continue
+        new_endpoint = Endpoint(
+            endpoint=routeAccess.route_name, methods=routeAccess.methods
+        )
+        session.add(new_endpoint)
+        session.flush()
+        session.add(
+            Accessibility(
+                endpoint_id=new_endpoint.id,
+                roles=routeAccess.role_permission,
+                partial_access=routeAccess.partial_access,
+            )
+        )
+    session.commit()
+
+    # _______________
     check_category = session.query(Category).all()
 
     # Check if db has categories or not then add
