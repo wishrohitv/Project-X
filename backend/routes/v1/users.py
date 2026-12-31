@@ -29,6 +29,7 @@ from services.cloudinary_service import upload_media
 from utils import (
     BadRequestError,
     ConflictError,
+    ForbiddenError,
     InternalServerError,
     LoggedUser,
     SuccessResponse,
@@ -286,6 +287,8 @@ def get_user_followings(logged_user: LoggedUser, *args, **kwargs):
 def get_user_blocked_users(logged_user: LoggedUser, *args, **kwargs):
     session_user_id = logged_user.user_id
     user_id = kwargs["user_id"]
+    if user_id != session_user_id:
+        raise ForbiddenError("You can only view your own blocked list")
     offset = request.args.get("offset", type=int, default=0)
     limit = request.args.get("limit", type=int, default=10)
 
