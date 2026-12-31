@@ -68,16 +68,28 @@ def _search_by_users(
         session.close()
 
 
-def _search_by_posts(text: str, limit: int = 10, offset: int = 0):
+def _search_by_posts(
+    text: str,
+    limit: int = 10,
+    offset: int = 0,
+    session_user_id: int | None = None,
+):
     session = SessionLocal()
     value = f"%{text}%"
     try:
-        conditions = [or_(Posts.text.ilike(value), Posts.tags.ilike(value))]
+        # Only public, non-deleted original posts (no replies)
+        conditions = [
+            or_(Posts.text.ilike(value), Posts.tags.ilike(value)),
+            Posts.is_deleted.is_(False),
+            Posts.visibility.is_(True),
+            Posts.is_reply.is_(False),
+        ]
         posts = _query_posts(
             conditions=conditions,
             category=[],
             offset=offset,
             limit=limit,
+            session_user_id=session_user_id,
         )
 
         return SuccessResponse(data=posts, message="Posts fetched successfully")

@@ -30,14 +30,16 @@ def search(logged_user: LoggedUser | None):
         raise BadRequestError("No search query found")
     if filter_by not in ["people", "post", "all"]:
         raise BadRequestError("Invalid filter flag")
-    if limit > 10 or offset > 10:
+    if limit < 1 or limit > 10 or offset < 0:
         raise BadRequestError(
-            "Invalid limit or offset, limit can't be greater than 10 and offset 10"
+            "limit must be between 1 and 10 and offset can't be negative"
         )
     if filter_by == "people":
         return _search_by_users(query, session_user_id, limit, offset)
     if filter_by == "post":
-        return _search_by_posts(query, limit, offset)
+        return _search_by_posts(
+            query, limit=limit, offset=offset, session_user_id=session_user_id
+        )
     return _search_prediction(query)
 
 
