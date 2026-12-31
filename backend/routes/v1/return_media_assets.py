@@ -5,6 +5,7 @@ from modules import (
     USE_CLOUDINARY_STORAGE,
     Blueprint,
     Response,
+    current_app,
     make_response,
     os,
     requests,
@@ -14,10 +15,23 @@ from modules import (
     logging,
 )
 from repository.post_repository import _get_post_media
+from werkzeug.security import safe_join
 
 return_media_assets_blueprint = Blueprint("return_assets", __name__)
 
 Log = logging.getLogger(__name__)
+
+
+def _is_public_file(directory: str, filename: str) -> bool:
+    """
+    True only if filename is an existing regular file inside directory.
+    safe_join returns None for paths that escape the directory (i.e. '../.env').
+    """
+    path = safe_join(directory, filename)
+    if path is None:
+        return False
+    # send_from_directory resolves relative directories from the app root path
+    return os.path.isfile(os.path.join(current_app.root_path, path))
 
 
 @return_media_assets_blueprint.route("/get_post_media/<int:post_id>")
@@ -59,14 +73,10 @@ def get_post_media(post_id):
 
 @return_media_assets_blueprint.route("/post_media/<path:filename>")
 def serve_post_media(filename):
-    if os.path.exists(os.path.join(PUBLIC_DIRECTORY_POSTS, filename)):
-        # return send_from_directory(PUBLIC_DIRECTORY_POSTS, filename)
-
-        return send_file(
-            f"{PUBLIC_DIRECTORY_POSTS.replace('./backend/', '')}/{filename}"
-        )
+    if _is_public_file(PUBLIC_DIRECTORY_POSTS, filename):
+        return send_from_directory(PUBLIC_DIRECTORY_POSTS, filename)
     else:
-        return send_from_directory(PUBLIC_DIRECTORY_POSTS, "icon")
+        return Response("File not found", status=404)
 
 
 @return_media_assets_blueprint.route(
@@ -85,9 +95,9 @@ def get_profile_image(username):
 
 @return_media_assets_blueprint.route("/user_profile/<path:filename>")
 def serve_image(filename):
-    if os.path.exists(os.path.join(PUBLIC_DIRECTORY_PROFILES, filename)):
+    if _is_public_file(PUBLIC_DIRECTORY_PROFILES, filename):
         Log.info(f"user_profile {filename} found")
-        return send_file(f"{PUBLIC_DIRECTORY_PROFILES}/{filename}")
+        return send_from_directory(PUBLIC_DIRECTORY_PROFILES, filename)
     else:
         Log.warning(f"userProfile {filename} not found, Sending default image")
         return send_file(f"{PUBLIC_DIRECTORY_PROFILES}/icon")
