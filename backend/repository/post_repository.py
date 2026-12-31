@@ -670,7 +670,12 @@ def _get_post_reqouted_users(
 ):
     join_model = Posts
     join_condition = Users.id == Posts.user_id
-    where_condition = [Posts.parent_post_id == post_id, Posts.visibility == True]
+    where_condition = [
+        Posts.parent_post_id == post_id,
+        Posts.visibility == True,
+        Posts.is_reply.is_(False),
+        Posts.is_deleted.is_(False),
+    ]
     return _fetch_post_users(
         join_model, join_condition, where_condition, session_user_id, limit, offset
     )

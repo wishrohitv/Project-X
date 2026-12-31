@@ -182,6 +182,20 @@ def _query_posts(
             .where(reply.parent_post_id == Posts.id, reply.is_reply.is_(True))
             .scalar_subquery()
         )
+        # Quotes are posts that point at this one without being replies.
+        # Counts the same posts as the "Quoted by" list: public, not deleted.
+        quote = aliased(Posts)
+        quote_count = (
+            select(func.count(quote.id))
+            .where(
+                quote.parent_post_id == Posts.id,
+                quote.is_reply.is_(False),
+                quote.is_deleted.is_(False),
+                quote.visibility.is_(True),
+            )
+            .correlate(Posts)
+            .scalar_subquery()
+        )
 
         bookmark = aliased(Bookmark)
         is_bookmarked = (
@@ -223,6 +237,7 @@ def _query_posts(
                 ).label("is_reposted")
                 if session_user_id
                 else literal(False).label("is_reposted"),
+                quote_count.label("quote_count"),
             )
             .join_from(Users, Posts)
             .join_from(Users, Profile)
@@ -279,6 +294,7 @@ def _query_posts(
                     "repost_count": feed.repost_count,
                     "bookmark_count": feed.bookmark_count,
                     "replies_count": feed.replies_count,
+                    "quote_count": feed.quote_count,
                     "is_liked": feed.is_liked,
                     "is_bookmarked": feed.is_bookmarked,
                     "is_reposted": feed.is_reposted,
