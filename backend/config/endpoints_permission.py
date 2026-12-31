@@ -429,6 +429,21 @@ class API_ENDPOINTS:
         methods=["GET"],
     )
 
+    # Password reset (no auth middleware). Keep new entries at the end:
+    # seeding assigns endpoint ids by declaration order on fresh databases.
+    auth_forgot_password = RouteAccess(
+        # Send password reset code to the account email
+        route_name="/auth/password/forgot",
+        methods=["POST"],
+        role_permission=[],
+    )
+    auth_reset_password = RouteAccess(
+        # Reset password with the emailed code
+        route_name="/auth/password/reset",
+        methods=["POST"],
+        role_permission=[],
+    )
+
     @property
     def api_endpoints(self) -> dict[str, RouteAccess]:
         """

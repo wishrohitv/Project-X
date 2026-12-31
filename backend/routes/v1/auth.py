@@ -12,6 +12,8 @@ from repository.auth_repository import (
     _login_user,
     _logout,
     _refresh_tokens,
+    _request_password_reset,
+    _reset_password,
     _signup_user,
     _verify_user,
 )
@@ -155,4 +157,50 @@ def userSessionInfo(logged_user: LoggedUser, *args, **kwargs):
     user_id = logged_user.user_id
     return _get_user_profile(
         _user_id=user_id,
+    )
+
+
+# /auth/password/forgot
+@auth_blueprint.route(
+    route.auth_forgot_password.route_name,
+    methods=route.auth_forgot_password.methods,
+)
+@rate_limiter_middleware(route.auth_forgot_password, exponential=True)
+def forgot_password():
+    body = request.get_json(silent=True) or {}
+    username = body.get("username")
+    email = body.get("email")
+
+    if not (username or email):
+        raise BadRequestError("Username or email is required")
+    return _request_password_reset(username=username, email=email)
+
+
+# /auth/password/reset
+@auth_blueprint.route(
+    route.auth_reset_password.route_name,
+    methods=route.auth_reset_password.methods,
+)
+@rate_limiter_middleware(route.auth_reset_password, exponential=True)
+def reset_password():
+    body = request.get_json(silent=True) or {}
+    username = body.get("username")
+    email = body.get("email")
+    otp = body.get("otp")
+    password1 = body.get("password_1")
+    password2 = body.get("password_2")
+
+    if not (username or email):
+        raise BadRequestError("Username or email is required")
+    if not otp:
+        raise BadRequestError("Reset code (otp) is required")
+    if not isinstance(password1, str) or not isinstance(password2, str) or not password1:
+        raise BadRequestError("password_1 and password_2 are required")
+    if password1 != password2:
+        raise BadRequestError("Confirmation passwords did not match")
+    if len(password1) < 8:
+        raise BadRequestError("Password must be at least 8 characters")
+
+    return _reset_password(
+        username=username, email=email, otp=otp, password=password1
     )

@@ -21,7 +21,7 @@ from modules import (
     update,
 )
 from services.cloudinary_service import delete_media
-from services.mail_service import send_otp
+from services.mail_service import send_otp, send_password_reset_otp
 from settings import Settings
 from utils import (
     AccessRefreshTokens,
@@ -373,4 +373,115 @@ def _logout(refresh_token: str, user_id: int, all_devices=False):
 
     finally:
         # Close the session
+        session.close()
+
+
+def _request_password_reset(username: str | None, email: str | None):
+    """
+    Email a 6 digit password reset code to the account matching username or email
+    """
+    # Count every request from this IP (unknown accounts too) before the lookup
+    ip_key = f"rate_limit_reset_ip:{request.remote_addr}"
+    ip_count = redis_client.incr(ip_key)
+    if ip_count == 1 or redis_client.ttl(ip_key) < 0:
+        redis_client.expire(ip_key, 60 * 60 * 24)
+    if ip_count > 6:
+        raise RateLimitExceededError("Rate limit exceeded. Try again after 24 hour")
+
+    session = SessionLocal()
+    try:
+        user = (
+            session.query(Users)
+            .where(or_(Users.email == email, Users.username == username))
+            .first()
+        )
+        if not user:
+            raise ResourceNotFoundError("User not found")
+        if user.account_status == AccountStatus.suspended:
+            raise ForbiddenError("User is suspended")
+        if user.account_status == AccountStatus.banned:
+            raise ForbiddenError("User is banned")
+        if user.account_status == AccountStatus.deleted:
+            raise ForbiddenError("User is deleted")
+
+        user_key = f"rate_limit_reset:{user.id}"
+        count = redis_client.incr(user_key)
+        if count == 1:
+            redis_client.expire(user_key, 30)
+        if count > 3:
+            ttl = redis_client.ttl(user_key)
+            raise RateLimitExceededError(
+                f"Rate limit exceeded. Try again after {ttl} seconds."
+            )
+
+        otp = generate_otp()
+        redis_client.set(f"password_reset_otp:{user.id}", otp, ex=600)
+        send_password_reset_otp(user.email, str(otp))
+        return SuccessResponse(
+            data={"user_id": user.id},
+            status_code=200,
+            message="Password reset code sent",
+        )
+    except AppError:
+        raise
+    except Exception as e:
+        raise InternalServerError("Failed to send password reset code") from e
+    finally:
+        session.close()
+
+
+def _reset_password(
+    username: str | None,
+    email: str | None,
+    otp: str | int,
+    password: str,
+):
+    """
+    Set a new password using the emailed reset code, then revoke all sessions
+    """
+    session = SessionLocal()
+    try:
+        user = (
+            session.query(Users)
+            .where(or_(Users.email == email, Users.username == username))
+            .first()
+        )
+        if not user:
+            raise ResourceNotFoundError("User not found")
+
+        otp_key = f"password_reset_otp:{user.id}"
+        stored_otp = redis_client.get(otp_key)
+        if not stored_otp:
+            raise BadRequestError("Reset code expired")
+        if stored_otp != str(otp).strip():
+            raise BadRequestError("Invalid reset code")
+
+        try:
+            user.password = return_hashed_bytes(password.encode("ascii"))
+        except UnicodeEncodeError:
+            raise BadRequestError("Password must contain only ASCII characters")
+
+        # The reset code was sent to the account email, so the email is verified
+        if not user.is_verified:
+            user.is_verified = True
+
+        # Revoke every refresh token so all devices must log in again
+        session.execute(
+            update(Sessions)
+            .where(Sessions.user_id == user.id)
+            .values(refresh_token=None)
+        )
+        session.commit()
+        redis_client.delete(otp_key)
+
+        return SuccessResponse(
+            data={}, status_code=200, message="Password updated successfully"
+        )
+    except AppError:
+        session.rollback()
+        raise
+    except Exception as e:
+        session.rollback()
+        raise InternalServerError("Failed to reset password") from e
+    finally:
         session.close()
