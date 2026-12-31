@@ -40,6 +40,7 @@ def _search_by_users(
                         Follower.user_id == Users.id,
                     )
                 ).label("is_following"),
+                Users.id.label("user_id"),
             )
             .join(Profile, Users.id == Profile.user_id)
             .where(or_(Users.username.ilike(value), Users.name.ilike(value)))
@@ -49,11 +50,12 @@ def _search_by_users(
         result = session.execute(stmt).all()
         matched_users = [
             {
+                "user_id": user.user_id,
                 "username": user[0],
                 "name": user[1],
-                "profile_img_url": [2]
+                "profile_img_url": user[2]
                 if USE_CLOUDINARY_STORAGE
-                else f"{Settings.API_ROOT_URL or request.host_url}{url_for('return_assets.serve_image', filename=fname(user[3], user[4]))}",
+                else f"{Settings.API_ROOT_URL or (request.host_url)[:-1]}{url_for('return_assets.serve_image', filename=fname(user[3], user[4]))}",
                 "is_following": user[5],
             }
             for user in result
@@ -97,6 +99,7 @@ def _search_prediction(text: str):
                 Profile.media_url,
                 Profile.media_public_id,
                 Profile.file_extension,
+                Users.id.label("user_id"),
             )
             .outerjoin(Profile, Users.id == Profile.user_id)
             .where(or_(Users.username.ilike(value), Users.name.ilike(value)))
@@ -105,11 +108,12 @@ def _search_prediction(text: str):
         result = session.execute(stmt).all()
         matched_users = [
             {
+                "user_id": user.user_id,
                 "username": user[0],
                 "name": user[1],
-                "profile_img_url": [2]
+                "profile_img_url": user[2]
                 if USE_CLOUDINARY_STORAGE
-                else f"{Settings.API_ROOT_URL or request.host_url}{url_for('return_assets.serve_image', filename=fname(user[3], user[4]))}",
+                else f"{Settings.API_ROOT_URL or (request.host_url)[:-1]}{url_for('return_assets.serve_image', filename=fname(user[3], user[4]))}",
             }
             for user in result
         ]
