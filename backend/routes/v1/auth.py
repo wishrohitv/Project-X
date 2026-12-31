@@ -41,7 +41,7 @@ def signup():
     email: str | None = body.get("email")
     password1: str | None = body.get("password_1")
     password2: str | None = body.get("password_2")
-    country: str | None = body.get("country") if None else "world"
+    country: str | None = body.get("country") or "world"
 
     if not all([username, email, password1, password2]):
         raise BadRequestError("username, email and password are required")
