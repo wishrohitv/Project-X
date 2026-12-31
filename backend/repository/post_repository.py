@@ -1,5 +1,6 @@
 from database import SessionLocal, redis_client
 from models import (
+    AccountStatus,
     AgeRating,
     Bookmark,
     Follower,
@@ -364,18 +365,24 @@ def _user_posts(
         )
 
     try:
-        conditions = []
+        # Never return soft-deleted posts. Anonymous viewers see public posts only,
+        # logged in viewers see public posts plus the posts they own.
+        conditions = [Posts.is_deleted.is_(False)]
         if not session_user_id:
             conditions.append(Posts.visibility)
+        else:
+            conditions.append(
+                or_(Posts.visibility.is_(True), Posts.user_id == session_user_id)
+            )
 
         user = session.query(Users).where(Users.username == username).first()
         if not user:
             raise ResourceNotFoundError("User not found")
-        if user.account_status == "suspended":
+        if user.account_status == AccountStatus.suspended:
             raise ForbiddenError("Account is suspended")
-        if user.account_status == "deleted":
+        if user.account_status == AccountStatus.deleted:
             raise ForbiddenError("Account is deleted")
-        if user.account_status == "banned":
+        if user.account_status == AccountStatus.banned:
             raise ForbiddenError("Account is banned")
 
         join_model = None
@@ -390,6 +397,7 @@ def _user_posts(
             join_conditions = Posts.id == Likes.post_id
             conditions.append(Likes.user_id == user.id)
         elif look_for == "template_posts":
+            conditions.append(Posts.user_id == user.id)
             conditions.append(Posts.is_template.is_(True))
         elif look_for == "replied_posts":
             conditions.append(Posts.user_id == user.id)
