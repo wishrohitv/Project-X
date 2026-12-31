@@ -7,6 +7,7 @@ from repository.search_repository import (
     _search_by_users,
     _search_prediction,
     _trending_hashtags,
+    _trending_people,
 )
 from sqlalchemy.sql.functions import session_user
 from utils import BadRequestError, LoggedUser, SuccessResponse
@@ -91,3 +92,26 @@ def trending_posts(logged_user: LoggedUser | None, hash_tag: str):
     return _posts_by_hashtag(
         hash_tag, limit=limit, offset=offset, session_user_id=session_user_id
     )
+
+
+# /trending/people GET
+@search_blueprint.route(
+    route.trending_people.route_name, methods=route.trending_people.methods
+)
+@rate_limiter_middleware(route.trending_people, limit=12)
+@verify_request_middleware(route.trending_people)
+def trending_people(logged_user: LoggedUser | None):
+    """
+    Trending people
+    People who got the most followers, replies, quotes, reposts and likes
+    from others this week, then the most followed.
+    Optional auth: logged in users get their real is_following and don't see
+    themselves or blocked accounts
+    """
+    session_user_id = logged_user.user_id if logged_user else None
+    limit = request.args.get("limit", default=5, type=int)
+
+    if limit < 1 or limit > 20:
+        raise BadRequestError("limit must be between 1 and 20")
+
+    return _trending_people(session_user_id, limit=limit)

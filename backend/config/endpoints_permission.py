@@ -444,6 +444,14 @@ class API_ENDPOINTS:
         methods=["POST"],
         role_permission=[],
     )
+    trending_people = RouteAccess(
+        # People with the most activity this week. Optional auth: signed-in
+        # users get is_following and don't see themselves or blocked accounts
+        route_name="/trending/people",
+        role_permission=[ROLE.USER, ROLE.SUPER_ADMIN, ROLE.MODERATOR],
+        methods=["GET"],
+        partial_access=True,
+    )
 
     @property
     def api_endpoints(self) -> dict[str, RouteAccess]:
