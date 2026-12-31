@@ -218,7 +218,12 @@ def post_bookmarked_user(logged_user: LoggedUser | None, *args, **kwargs):
         # Only logged in users can see who liked a post
         raise UnAuthorizedError("User not logged in")
 
-    return _get_post_bookmarked_users(post_id, session_user_id, offset, limit)
+    return _get_post_bookmarked_users(
+        post_id=post_id,
+        session_user_id=session_user_id,
+        limit=limit,
+        offset=offset,
+    )
 
 
 # /posts/<int:post_id>/reposted-users GET
