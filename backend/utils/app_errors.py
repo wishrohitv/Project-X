@@ -100,3 +100,18 @@ class ConflictError(AppError):
         message="Conflict",
     ):
         super().__init__(code=409, error="ConflictError", message=message)
+
+
+class AccountNotVerifiedError(ForbiddenError):
+    """
+    Account not verified error : The account exists but its email is not verified yet.
+    """
+
+    def __init__(
+        self,
+        message="Account is not verified",
+    ):
+        # Call AppError directly so the error name differs from ForbiddenError (code stays 403)
+        AppError.__init__(
+            self, code=403, error="AccountNotVerifiedError", message=message
+        )

@@ -2,6 +2,7 @@ from database import SessionLocal, redis_client
 from models import Accessibility, AccountStatus, Endpoint, Users
 from modules import and_, json, select
 from utils import (
+    AccountNotVerifiedError,
     AppError,
     ForbiddenError,
     InternalServerError,
@@ -25,7 +26,7 @@ def get_user_role(route: RouteAccess, user_id: int, user_role: int) -> bool:
             if user.account_status == AccountStatus.deleted:
                 raise ForbiddenError("Account is deleted")
             if not user.is_verified:
-                raise ForbiddenError("Account is not verified")
+                raise AccountNotVerifiedError("Account is not verified")
         else:
             raise ResourceNotFoundError("Account not found")
 
