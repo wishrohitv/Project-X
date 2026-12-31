@@ -206,7 +206,9 @@ def _generate_otp_for_user(user_id: int | None = None, username: str | None = No
         if user.is_verified:
             raise BadRequestError("User already verified")
         otp = generate_otp()
-        redis_client.set(f"otp:{user_id}", otp, ex=600)
+        # Key by the account's id, not the request field: a request with only
+        # a username used to store every code under "otp:None".
+        redis_client.set(f"otp:{user.id}", otp, ex=600)
         send_otp(user.email, str(otp))
         session.close()
         return SuccessResponse(
@@ -232,7 +234,8 @@ def _verify_user(user_id: int | None, username: str | None, entered_otp: str):
         if user.is_verified:
             raise BadRequestError("User already verified")
 
-        stored_otp = redis_client.get(f"otp:{user_id}")
+        otp_key = f"otp:{user.id}"
+        stored_otp = redis_client.get(otp_key)
 
         if not stored_otp:
             raise BadRequestError("OTP expired")
@@ -241,6 +244,7 @@ def _verify_user(user_id: int | None, username: str | None, entered_otp: str):
 
         user.is_verified = True
         session.commit()
+        redis_client.delete(otp_key)  # A code works only once.
         return SuccessResponse(
             data={"message": "OTP verified successfully"}, status_code=200
         )
