@@ -458,7 +458,7 @@ def _get_post_by_id(
     session_user_id: int | None = None,
 ):
     session = SessionLocal()
-    redis_key = f"post:{post_id}"
+    redis_key = f"post:{post_id}:{session_user_id}"
     post = redis_client.get(redis_key)
     if post:
         Log.info(f"Redis hit for post id: {post_id}")
@@ -701,7 +701,7 @@ def _fetch_post_users(
     session = SessionLocal()
     start = time.perf_counter()
     try:
-        redis_key = f"post-detail:{request.path}:{request.remote_addr}"
+        redis_key = f"post-users:{request.full_path}:{session_user_id}"
 
         cached_data = redis_client.get(redis_key)
         if cached_data:

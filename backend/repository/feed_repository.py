@@ -33,7 +33,7 @@ def _get_home_feed(
 ):
     session = SessionLocal()
 
-    redis_key = f"home_feed:{offset}:{limit}"
+    redis_key = f"home_feed:{offset}:{limit}:{int(bool(fetch_template))}:{session_user_id}"
     cached_feed = redis_client.get(redis_key)
     if cached_feed:
         Log.info("Redis hit: returning cached home feed")

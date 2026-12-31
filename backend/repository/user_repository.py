@@ -569,7 +569,7 @@ def _fetch_users_follower_and_blocked_user(
     session = SessionLocal()
 
     try:
-        redis_key = f"post-detail:{request.path}:{request.remote_addr}"
+        redis_key = f"user-list:{request.full_path}:{session_user_id}"
 
         cached_data = redis_client.get(redis_key)
         if cached_data:
