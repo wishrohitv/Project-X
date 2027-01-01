@@ -16,9 +16,6 @@ import math
 # Import os
 import os
 
-# Import queue module
-import queue
-
 # Import random module
 import random
 
@@ -111,11 +108,14 @@ from sqlalchemy import (
     INTEGER,
     JSON,
     TIMESTAMP,
+    BigInteger,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
+    UniqueConstraint,
     and_,
     delete,
     exists,
@@ -124,6 +124,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    tuple_,
     update,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
