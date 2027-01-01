@@ -36,3 +36,9 @@ class Provider(PyEnum.Enum):
     x = "x"
     discord = "discord"
     apple = "apple"
+
+
+# Reaction a user holds on a post. One row per (user, post) in the likes table.
+class ReactionType(PyEnum.Enum):
+    like = "like"
+    dislike = "dislike"

@@ -1,3 +1,4 @@
+from werkzeug.datastructures.file_storage import FileStorage
 from config import API_ENDPOINTS
 from middlewares import rate_limiter_middleware, verify_request_middleware
 from modules import (
@@ -22,13 +23,14 @@ from repository.post_repository import (
     _get_post_reposted_users,
     _get_post_reqouted_users,
     _mark_post_as_template,
-    _post_toggle_bookmark,
-    _post_toggle_like,
     _report_post,
-    _repost_post,
+    _set_bookmark,
+    _set_reaction,
+    _set_repost,
     _update_post,
     _user_posts,
 )
+from models import ReactionType
 from services.cloudinary_service import upload_media
 from utils import (
     AppError,
@@ -39,6 +41,7 @@ from utils import (
     ResourceNotFoundError,
     SuccessResponse,
     UnAuthorizedError,
+    read_pagination,
 )
 
 posts_blueprint = Blueprint("posts", __name__)
@@ -55,8 +58,7 @@ def posts(logged_user: LoggedUser | None, *args, **kwargs):
     username: str = kwargs["username"]
     order_by = request.args.get("order_by", type=str, default="latest")
     category = request.args.get("category")
-    limit = request.args.get("limit", type=int, default=10)
-    offset = request.args.get("offset", type=int, default=0)
+    limit, offset = read_pagination()
     session_user_id: int | None = None if logged_user is None else logged_user.user_id
 
     if order_by not in ["latest", "popular"]:
@@ -67,6 +69,7 @@ def posts(logged_user: LoggedUser | None, *args, **kwargs):
         session_user_id=session_user_id,
         limit=limit,
         offset=offset,
+        order_by=order_by,
     )
 
 
@@ -81,8 +84,7 @@ def posts(logged_user: LoggedUser | None, *args, **kwargs):
 def posts_user_replies(logged_user: LoggedUser | None, *args, **kwargs):
     username: str = kwargs["username"]
     order_by = request.args.get("order_by", type=str, default="latest")
-    limit = request.args.get("limit", type=int, default=10)
-    offset = request.args.get("offset", type=int, default=0)
+    limit, offset = read_pagination()
     session_user_id: int | None = None if logged_user is None else logged_user.user_id
 
     if order_by not in ["latest", "popular"]:
@@ -108,8 +110,7 @@ def posts_user_replies(logged_user: LoggedUser | None, *args, **kwargs):
 def posts_user_bookmarked(logged_user: LoggedUser | None, *args, **kwargs):
     username: str = kwargs["username"]
     order_by = request.args.get("order_by", type=str, default="latest")
-    limit = request.args.get("limit", type=int, default=10)
-    offset = request.args.get("offset", type=int, default=0)
+    limit, offset = read_pagination()
     session_user_id: int = logged_user.user_id
 
     if order_by not in ["latest", "popular"]:
@@ -135,8 +136,7 @@ def posts_user_bookmarked(logged_user: LoggedUser | None, *args, **kwargs):
 def posts_user_liked(logged_user: LoggedUser | None, *args, **kwargs):
     username: str = kwargs["username"]
     order_by = request.args.get("order_by", type=str, default="latest")
-    limit = request.args.get("limit", type=int, default=10)
-    offset = request.args.get("offset", type=int, default=0)
+    limit, offset = read_pagination()
     session_user_id: int = logged_user.user_id
 
     if order_by not in ["latest", "popular"]:
@@ -162,8 +162,7 @@ def posts_user_liked(logged_user: LoggedUser | None, *args, **kwargs):
 def posts_user_templates(logged_user: LoggedUser | None, *args, **kwargs):
     username: str = kwargs["username"]
     order_by = request.args.get("order_by", type=str, default="latest")
-    limit = request.args.get("limit", type=int, default=10)
-    offset = request.args.get("offset", type=int, default=0)
+    limit, offset = read_pagination()
     session_user_id: int | None = None if logged_user is None else logged_user.user_id
 
     if order_by not in ["latest", "popular"]:
@@ -189,13 +188,10 @@ def posts_user_templates(logged_user: LoggedUser | None, *args, **kwargs):
 def post_liked_user(logged_user: LoggedUser | None, *args, **kwargs):
     post_id = kwargs["post_id"]
     session_user_id = logged_user.user_id if logged_user else None
-    offset = request.args.get("offset", type=int, default=0)
-    limit = request.args.get("limit", type=int, default=10)
     if session_user_id is None:
         # Only logged in users can see who liked a post
         raise UnAuthorizedError("User not logged in")
-    if limit >= 20:
-        raise BadRequestError("Limit must be less than or equal to 20")
+    limit, offset = read_pagination(max_limit=19)
 
     return _get_post_liked_users(post_id, session_user_id, limit, offset)
 
@@ -210,13 +206,10 @@ def post_liked_user(logged_user: LoggedUser | None, *args, **kwargs):
 def post_bookmarked_user(logged_user: LoggedUser | None, *args, **kwargs):
     post_id = kwargs["post_id"]
     session_user_id = logged_user.user_id if logged_user else None
-    offset = request.args.get("offset", type=int, default=0)
-    limit = request.args.get("limit", type=int, default=10)
-    if limit >= 20:
-        raise BadRequestError("Limit must be less than or equal to 20")
     if session_user_id is None:
         # Only logged in users can see who liked a post
         raise UnAuthorizedError("User not logged in")
+    limit, offset = read_pagination(max_limit=19)
 
     return _get_post_bookmarked_users(
         post_id=post_id,
@@ -236,13 +229,10 @@ def post_bookmarked_user(logged_user: LoggedUser | None, *args, **kwargs):
 def postRepostedUser(logged_user: LoggedUser | None, *args, **kwargs):
     post_id = kwargs["post_id"]
     session_user_id = logged_user.user_id if logged_user else None
-    offset = request.args.get("offset", type=int, default=0)
-    limit = request.args.get("limit", type=int, default=10)
-    if limit >= 20:
-        raise BadRequestError("Limit must be less than or equal to 20")
     if session_user_id is None:
         # Only logged in users can see who liked a post
         raise UnAuthorizedError("User not logged in")
+    limit, offset = read_pagination(max_limit=19)
 
     return _get_post_reposted_users(post_id, session_user_id, limit, offset)
 
@@ -257,13 +247,10 @@ def postRepostedUser(logged_user: LoggedUser | None, *args, **kwargs):
 def postReqoutedUser(logged_user: LoggedUser | None, *args, **kwargs):
     post_id = kwargs["post_id"]
     session_user_id = logged_user.user_id if logged_user else None
-    offset = request.args.get("offset", type=int, default=0)
-    limit = request.args.get("limit", type=int, default=10)
-    if limit >= 20:
-        raise BadRequestError("Limit must be less than or equal to 20")
     if session_user_id is None:
         # Only logged in users can see who liked a post
         raise UnAuthorizedError("User not logged in")
+    limit, offset = read_pagination(max_limit=19)
 
     return _get_post_reqouted_users(post_id, session_user_id, limit, offset)
 
@@ -286,9 +273,9 @@ def upload_posts(logged_user: LoggedUser, *args, **kwargs):
         raise BadRequestError("Parent post ID is required for reply to a post")
 
     # Handle files
-    file = request.files.get(
+    file: FileStorage | None = request.files.get(
         "files"
-    )  # i.e. <FileStorage: 'mario-removebg-preview.png' ('image/png')>
+    )  # e.g. <FileStorage: 'mario-removebg-preview.png' ('image/png')>
     _media_public_id = str(
         uuid.uuid4()
     )  # Initially any random id otherwise None if file not found
@@ -312,8 +299,17 @@ def upload_posts(logged_user: LoggedUser, *args, **kwargs):
     if post_title and post_title.strip() == "":
         raise BadRequestError("Text is required")
 
-    if post_replying_to and not isinstance(json.loads(post_replying_to), list):
-        raise BadRequestError("post_replying_to must be a list of strings of usernames")
+    if post_replying_to:
+        try:
+            parsed_replying_to = json.loads(post_replying_to)
+        except ValueError:
+            parsed_replying_to = None
+        if not isinstance(parsed_replying_to, list) or not all(
+            isinstance(u, str) for u in parsed_replying_to
+        ):
+            raise BadRequestError(
+                "post_replying_to must be a list of strings of usernames"
+            )
 
     if file:
         file_mime_type = file.mimetype
@@ -373,9 +369,7 @@ def upload_posts(logged_user: LoggedUser, *args, **kwargs):
 @rate_limiter_middleware(route.post_repost)
 @verify_request_middleware(route.post_repost)
 def post_repost(logged_user: LoggedUser, *args, **kwargs):
-    post_id = kwargs["post_id"]
-    session_user_id = logged_user.user_id
-    return _repost_post(session_user_id=session_user_id, post_id=post_id)
+    return _set_repost(kwargs["post_id"], logged_user.user_id, reposted=True)
 
 
 # /posts/<int:post_id>/repost DELETE
@@ -385,9 +379,7 @@ def post_repost(logged_user: LoggedUser, *args, **kwargs):
 @rate_limiter_middleware(route.post_repost_undo)
 @verify_request_middleware(route.post_repost_undo)
 def post_repost_undo(logged_user: LoggedUser, *args, **kwargs):
-    post_id = kwargs["post_id"]
-    session_user_id = logged_user.user_id
-    return _repost_post(session_user_id=session_user_id, post_id=post_id)
+    return _set_repost(kwargs["post_id"], logged_user.user_id, reposted=False)
 
 
 # /posts/<int:post_id>/like POST
@@ -395,10 +387,8 @@ def post_repost_undo(logged_user: LoggedUser, *args, **kwargs):
 @rate_limiter_middleware(route.post_like)
 @verify_request_middleware(route.post_like)
 def post_like(logged_user: LoggedUser, *agrs, **kwargs):
-    session_user_id = logged_user.user_id
-    post_id = kwargs["post_id"]
-
-    return _post_toggle_like(session_user_id=session_user_id, post_id=post_id)
+    # Sets the reaction to "like" (switching from a dislike). Idempotent.
+    return _set_reaction(logged_user.user_id, kwargs["post_id"], ReactionType.like)
 
 
 # /posts/<int:post_id>/like DELETE
@@ -408,10 +398,34 @@ def post_like(logged_user: LoggedUser, *agrs, **kwargs):
 @rate_limiter_middleware(route.post_like_undo)
 @verify_request_middleware(route.post_like_undo)
 def post_like_undo(logged_user: LoggedUser, *agrs, **kwargs):
-    session_user_id = logged_user.user_id
-    post_id = kwargs["post_id"]
+    # Removes a like; a dislike is left alone. Idempotent.
+    return _set_reaction(
+        logged_user.user_id, kwargs["post_id"], None, only_remove=ReactionType.like
+    )
 
-    return _post_toggle_like(session_user_id=session_user_id, post_id=post_id)
+
+# /posts/<int:post_id>/dislike POST
+@posts_blueprint.route(
+    route.post_dislike.route_name, methods=route.post_dislike.methods
+)
+@rate_limiter_middleware(route.post_dislike)
+@verify_request_middleware(route.post_dislike)
+def post_dislike(logged_user: LoggedUser, *agrs, **kwargs):
+    # Sets the reaction to "dislike" (switching from a like). Idempotent.
+    return _set_reaction(logged_user.user_id, kwargs["post_id"], ReactionType.dislike)
+
+
+# /posts/<int:post_id>/dislike DELETE
+@posts_blueprint.route(
+    route.post_dislike_undo.route_name, methods=route.post_dislike_undo.methods
+)
+@rate_limiter_middleware(route.post_dislike_undo)
+@verify_request_middleware(route.post_dislike_undo)
+def post_dislike_undo(logged_user: LoggedUser, *agrs, **kwargs):
+    # Removes a dislike; a like is left alone. Idempotent.
+    return _set_reaction(
+        logged_user.user_id, kwargs["post_id"], None, only_remove=ReactionType.dislike
+    )
 
 
 # /posts/<int:post_id>/bookmark POST
@@ -421,25 +435,17 @@ def post_like_undo(logged_user: LoggedUser, *agrs, **kwargs):
 @rate_limiter_middleware(route.post_bookmark)
 @verify_request_middleware(route.post_bookmark)
 def post_bookmark(logged_user: LoggedUser, *agrs, **kwargs):
-    session_user_id = logged_user.user_id
-
-    post_id = kwargs["post_id"]
-
-    return _post_toggle_bookmark(session_user_id=session_user_id, post_id=post_id)
+    return _set_bookmark(logged_user.user_id, kwargs["post_id"], bookmarked=True)
 
 
-# /posts/<int:post_id>/bookmark POST
+# /posts/<int:post_id>/bookmark DELETE
 @posts_blueprint.route(
     route.post_bookmark_undo.route_name, methods=route.post_bookmark_undo.methods
 )
 @rate_limiter_middleware(route.post_bookmark_undo)
 @verify_request_middleware(route.post_bookmark_undo)
 def post_bookmark_undo(logged_user: LoggedUser, *agrs, **kwargs):
-    session_user_id = logged_user.user_id
-
-    post_id = kwargs["post_id"]
-
-    return _post_toggle_bookmark(session_user_id=session_user_id, post_id=post_id)
+    return _set_bookmark(logged_user.user_id, kwargs["post_id"], bookmarked=False)
 
 
 # /posts/<int:post_id>/template POST
@@ -449,11 +455,9 @@ def post_bookmark_undo(logged_user: LoggedUser, *agrs, **kwargs):
 @rate_limiter_middleware(route.post_mark_as_template)
 @verify_request_middleware(route.post_mark_as_template)
 def post_mark_as_template(logged_user: LoggedUser, *agrs, **kwargs):
-    session_user_id = logged_user.user_id
-
-    post_id = kwargs["post_id"]
-
-    return _mark_post_as_template(session_user_id=session_user_id, post_id=post_id)
+    return _mark_post_as_template(
+        session_user_id=logged_user.user_id, post_id=kwargs["post_id"], is_template=True
+    )
 
 
 # /posts/<int:post_id>/template DELETE
@@ -464,11 +468,9 @@ def post_mark_as_template(logged_user: LoggedUser, *agrs, **kwargs):
 @rate_limiter_middleware(route.post_unmark_as_template)
 @verify_request_middleware(route.post_unmark_as_template)
 def post_unmark_as_template(logged_user: LoggedUser, *agrs, **kwargs):
-    session_user_id = logged_user.user_id
-
-    post_id = kwargs["post_id"]
-
-    return _mark_post_as_template(session_user_id=session_user_id, post_id=post_id)
+    return _mark_post_as_template(
+        session_user_id=logged_user.user_id, post_id=kwargs["post_id"], is_template=False
+    )
 
 
 # /posts/<int:post_id> DELETE
@@ -494,7 +496,9 @@ def update_post(logged_user: LoggedUser, *args, **kwargs):
     session_user_id = logged_user.user_id
     post_id = kwargs["post_id"]
 
-    body = request.get_json()
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise BadRequestError("JSON body is required")
     title = body.get("title")
     tags = body.get("tags")
     age_rating = body.get("age_rating")
@@ -540,8 +544,7 @@ def posts_by_id(logged_user: LoggedUser | None = None, *args, **kwargs):
 def posts_replies(logged_user: LoggedUser | None = None, *args, **kwargs):
     post_id: int = kwargs["post_id"]
     session_user_id = logged_user.user_id if logged_user else None
-    offset = request.args.get("offset", type=int, default=0)
-    limit = request.args.get("limit", type=int, default=10)
+    limit, offset = read_pagination()
     return _get_post_replies(
         post_id=post_id, session_user_id=session_user_id, limit=limit, offset=offset
     )
@@ -558,5 +561,5 @@ def report_post(logged_user: LoggedUser, *args, **kwargs):
     session_user_id = logged_user.user_id
     post_id: int = kwargs["post_id"]
 
-    reason = request.get_json().get("reason")
+    reason = (request.get_json(silent=True) or {}).get("reason")
     return _report_post(session_user_id=session_user_id, post_id=post_id, reason=reason)

@@ -4,7 +4,9 @@ from modules import (
     List,
     Mapped,
     Optional,
+    Index,
     String,
+    UniqueConstraint,
     datetime,
     mapped_column,
     relationship,
@@ -16,6 +18,10 @@ from .base import Base
 
 class Follower(Base):
     __tablename__ = "follower"
+    __table_args__ = (
+        UniqueConstraint("user_id", "follower_id", name="uq_follower_user_follower"),
+        Index("ix_follower_follower_id", "follower_id"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     follower_id: Mapped[int] = mapped_column(ForeignKey("users.id"))

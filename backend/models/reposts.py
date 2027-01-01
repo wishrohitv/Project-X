@@ -5,7 +5,9 @@ from modules import (
     List,
     Mapped,
     Optional,
+    Index,
     String,
+    UniqueConstraint,
     datetime,
     mapped_column,
     relationship,
@@ -21,6 +23,10 @@ class Reposts(Base):
     """
 
     __tablename__ = "reposts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "post_id", name="uq_reposts_user_post"),
+        Index("ix_reposts_post_id", "post_id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(
