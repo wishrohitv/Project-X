@@ -1,8 +1,9 @@
 from database import SessionLocal, redis_client
 from models import Posts, Users
 from modules import logging
-from tasks.registry import job
 from utils import get_usernames
+
+from tasks.registry import job
 
 log = logging.getLogger(__name__)
 

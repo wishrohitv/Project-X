@@ -97,17 +97,29 @@ def test_delete_account_requires_auth(client):
     assert client.delete("/api/v1/users").status_code == 401
 
 
-@pytest.mark.xfail(reason="DELETE /users handler is not implemented (raises)", strict=True)
+@pytest.mark.xfail(
+    reason="DELETE /users handler is not implemented (raises)", strict=True
+)
 def test_delete_account(client, make_user):
-    assert client.delete("/api/v1/users", headers=make_user().headers).status_code == 200
+    assert (
+        client.delete("/api/v1/users", headers=make_user().headers).status_code == 200
+    )
 
 
 def test_follow_validation(client, make_user):
     a, b = make_user(), make_user()
     assert client.post(f"/api/v1/users/{a.id}/follow").status_code == 401
-    assert client.post(f"/api/v1/users/{a.id}/follow", headers=a.headers).status_code == 409
-    assert client.post("/api/v1/users/99999/follow", headers=a.headers).status_code == 404
-    assert client.delete(f"/api/v1/users/{a.id}/follow", headers=a.headers).status_code == 409
+    assert (
+        client.post(f"/api/v1/users/{a.id}/follow", headers=a.headers).status_code
+        == 409
+    )
+    assert (
+        client.post("/api/v1/users/99999/follow", headers=a.headers).status_code == 404
+    )
+    assert (
+        client.delete(f"/api/v1/users/{a.id}/follow", headers=a.headers).status_code
+        == 409
+    )
     res = client.post(f"/api/v1/users/{b.id}/follow", headers=a.headers)
     assert res.status_code == 201 and res.get_json()["data"] == {"is_following": True}
     res = client.delete(f"/api/v1/users/{b.id}/follow", headers=a.headers)
@@ -160,29 +172,64 @@ def test_follower_list_cache_invalidated_on_follow(client, make_user):
 
 def test_block_unblock_and_blocked_list(client, make_user):
     a, b = make_user(), make_user()
-    assert client.post(f"/api/v1/users/{a.id}/block", headers=a.headers).status_code == 409
-    assert client.post("/api/v1/users/99999/block", headers=a.headers).status_code == 404
-    assert client.post(f"/api/v1/users/{b.id}/block", headers=a.headers).status_code == 201
-    assert client.post(f"/api/v1/users/{b.id}/block", headers=a.headers).status_code == 409
+    assert (
+        client.post(f"/api/v1/users/{a.id}/block", headers=a.headers).status_code == 409
+    )
+    assert (
+        client.post("/api/v1/users/99999/block", headers=a.headers).status_code == 404
+    )
+    assert (
+        client.post(f"/api/v1/users/{b.id}/block", headers=a.headers).status_code == 201
+    )
+    assert (
+        client.post(f"/api/v1/users/{b.id}/block", headers=a.headers).status_code == 409
+    )
 
     blocked = client.get(f"/api/v1/users/{a.id}/blocked", headers=a.headers)
     assert [r["user_id"] for r in blocked.get_json()["data"]] == [b.id]
     # Only the owner can see the list
-    assert client.get(f"/api/v1/users/{a.id}/blocked", headers=b.headers).status_code == 403
-    assert client.get(f"/api/v1/users/{a.id}/blocked?limit=0", headers=a.headers).status_code == 400
+    assert (
+        client.get(f"/api/v1/users/{a.id}/blocked", headers=b.headers).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/v1/users/{a.id}/blocked?limit=0", headers=a.headers
+        ).status_code
+        == 400
+    )
 
-    assert client.delete(f"/api/v1/users/{b.id}/block", headers=a.headers).status_code == 200
-    assert client.delete(f"/api/v1/users/{b.id}/block", headers=a.headers).status_code == 409
-    assert client.delete(f"/api/v1/users/{a.id}/block", headers=a.headers).status_code == 409
-    assert client.get(f"/api/v1/users/{a.id}/blocked", headers=a.headers).get_json()["data"] == []
+    assert (
+        client.delete(f"/api/v1/users/{b.id}/block", headers=a.headers).status_code
+        == 200
+    )
+    assert (
+        client.delete(f"/api/v1/users/{b.id}/block", headers=a.headers).status_code
+        == 409
+    )
+    assert (
+        client.delete(f"/api/v1/users/{a.id}/block", headers=a.headers).status_code
+        == 409
+    )
+    assert (
+        client.get(f"/api/v1/users/{a.id}/blocked", headers=a.headers).get_json()[
+            "data"
+        ]
+        == []
+    )
 
 
 def test_report_user(client, make_user):
     a, b = make_user(), make_user()
     assert client.post(f"/api/v1/users/{b.id}/report", json={}).status_code == 401
-    res = client.post(f"/api/v1/users/{b.id}/report", json={"reason": "spam"}, headers=a.headers)
+    res = client.post(
+        f"/api/v1/users/{b.id}/report", json={"reason": "spam"}, headers=a.headers
+    )
     assert res.status_code == 201
-    assert sql_scalar("SELECT description FROM reported_users WHERE user_id = :u", u=b.id) == "spam"
+    assert (
+        sql_scalar("SELECT description FROM reported_users WHERE user_id = :u", u=b.id)
+        == "spam"
+    )
 
 
 def test_avatar_redirects(client, make_user):

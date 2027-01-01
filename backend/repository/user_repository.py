@@ -77,7 +77,9 @@ def _add_follower(session_user_id: int, user_id: int):
         # requests create one row and one counter delta
         created = session.scalar(
             pg_insert(Follower)
-            .values(user_id=user_id, follower_id=session_user_id, created_at=datetime_utc())
+            .values(
+                user_id=user_id, follower_id=session_user_id, created_at=datetime_utc()
+            )
             .on_conflict_do_nothing(constraint="uq_follower_user_follower")
             .returning(Follower.id)
         )
@@ -138,7 +140,9 @@ def _remove_follower(
             raise ConflictError("User is not following requested user")
 
         staged = [
-            counter_service.stage_deltas(session, _follow_deltas(followed, follower, -1))
+            counter_service.stage_deltas(
+                session, _follow_deltas(followed, follower, -1)
+            )
         ]
         session.commit()
         outbox.publish(staged)
@@ -617,38 +621,40 @@ def _fetch_users_follower_and_blocked_user(
         session.close()
 
 
-def _delete_account(session_user_id: int, idempotency_key: str | None = None) -> SuccessResponse:
+def _delete_account(
+    session_user_id: int, idempotency_key: str | None = None
+) -> SuccessResponse:
     """
     Soft-delete user account. Idempotent via idempotency_key: returns success
     for repeat calls with same key within 24h. Account can be recovered within
     30 days by re-authenticating (hard delete after 30d by cron).
     """
     from tasks import outbox
-    
+
     session = SessionLocal()
     try:
-        user = session.scalar(
-            select(Users).where(Users.id == session_user_id)
-        )
+        user = session.scalar(select(Users).where(Users.id == session_user_id))
         if not user:
             raise ResourceNotFoundError("User not found")
-        
+
         # Check idempotency: if already deleted with same key, return success
         if idempotency_key and user.account_status == AccountStatus.deleted:
-            Log.info(f"Account deletion idempotent for user {session_user_id} with key {idempotency_key}")
+            Log.info(
+                f"Account deletion idempotent for user {session_user_id} with key {idempotency_key}"
+            )
             return SuccessResponse(
                 message="Account deleted successfully",
                 data={},
                 status_code=200,
             )
-        
+
         # Soft-delete: mark status as deleted, don't remove data
         user.account_status = AccountStatus.deleted
         user.deleted_at = datetime_utc()
         session.commit()
-        
+
         Log.info(f"Account deleted for user {session_user_id} (soft delete)")
-        
+
         return SuccessResponse(
             message="Account deleted successfully",
             data={},

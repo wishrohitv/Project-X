@@ -1,6 +1,6 @@
-from werkzeug.datastructures.file_storage import FileStorage
 from config import API_ENDPOINTS
 from middlewares import rate_limiter_middleware, verify_request_middleware
+from models import ReactionType
 from modules import (
     ALLOWED_POST_FILE_MIMETYPE,
     ALLOWED_POST_FILE_SIZE,
@@ -30,7 +30,6 @@ from repository.post_repository import (
     _update_post,
     _user_posts,
 )
-from models import ReactionType
 from services.cloudinary_service import upload_media
 from utils import (
     AppError,
@@ -43,6 +42,7 @@ from utils import (
     UnAuthorizedError,
     read_pagination,
 )
+from werkzeug.datastructures.file_storage import FileStorage
 
 posts_blueprint = Blueprint("posts", __name__)
 
@@ -469,7 +469,9 @@ def post_mark_as_template(logged_user: LoggedUser, *agrs, **kwargs):
 @verify_request_middleware(route.post_unmark_as_template)
 def post_unmark_as_template(logged_user: LoggedUser, *agrs, **kwargs):
     return _mark_post_as_template(
-        session_user_id=logged_user.user_id, post_id=kwargs["post_id"], is_template=False
+        session_user_id=logged_user.user_id,
+        post_id=kwargs["post_id"],
+        is_template=False,
     )
 
 

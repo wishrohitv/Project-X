@@ -31,7 +31,9 @@ TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL")
 
 # Settings are read at import time: configure them before any app import.
 # DB_URL is *always* overridden so the developer database from .env is never used.
-os.environ["DATABASE_URL"] = TEST_DATABASE_URL or "postgresql://invalid-test-db-not-configured/none"
+os.environ["DATABASE_URL"] = (
+    TEST_DATABASE_URL or "postgresql://invalid-test-db-not-configured/none"
+)
 os.environ["REDIS_URL"] = TEST_REDIS_URL or "redis://fake"
 os.environ["ORIGINS"] = "*"
 os.environ["WORKER_IN_PROCESS"] = "false"
@@ -102,9 +104,8 @@ def _prepare_schema():
     global _schema_ready
     if _schema_ready:
         return
-    from sqlalchemy import text
-
     from models import Base
+    from sqlalchemy import text
 
     with database.engine.begin() as conn:
         conn.execute(text("DROP SCHEMA public CASCADE"))
@@ -148,9 +149,8 @@ def flask_app():
     if not TEST_DATABASE_URL:
         pytest.skip("TEST_DATABASE_URL not set")
     _prepare_schema()
-    from flask import request, request_started
-
     from app import run_app
+    from flask import request, request_started
 
     application = run_app()
     application.config["TESTING"] = True

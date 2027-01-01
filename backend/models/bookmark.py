@@ -1,10 +1,10 @@
 from modules import (
     TIMESTAMP,
     ForeignKey,
+    Index,
     List,
     Mapped,
     Optional,
-    Index,
     String,
     UniqueConstraint,
     datetime,

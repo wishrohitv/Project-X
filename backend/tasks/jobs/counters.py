@@ -1,5 +1,6 @@
 from repository import counter_repository
 from services import counter_service
+
 from tasks.queue import PermanentJobError
 from tasks.registry import job
 

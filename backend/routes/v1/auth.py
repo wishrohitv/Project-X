@@ -194,13 +194,15 @@ def reset_password():
         raise BadRequestError("Username or email is required")
     if not otp:
         raise BadRequestError("Reset code (otp) is required")
-    if not isinstance(password1, str) or not isinstance(password2, str) or not password1:
+    if (
+        not isinstance(password1, str)
+        or not isinstance(password2, str)
+        or not password1
+    ):
         raise BadRequestError("password_1 and password_2 are required")
     if password1 != password2:
         raise BadRequestError("Confirmation passwords did not match")
     if len(password1) < 8:
         raise BadRequestError("Password must be at least 8 characters")
 
-    return _reset_password(
-        username=username, email=email, otp=otp, password=password1
-    )
+    return _reset_password(username=username, email=email, otp=otp, password=password1)

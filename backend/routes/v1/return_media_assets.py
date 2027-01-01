@@ -6,13 +6,13 @@ from modules import (
     Blueprint,
     Response,
     current_app,
+    logging,
     make_response,
     os,
     requests,
     send_file,
     send_from_directory,
     url_for,
-    logging,
 )
 from repository.post_repository import _get_post_media
 from werkzeug.security import safe_join

@@ -13,13 +13,13 @@ from modules import (
 )
 from settings import Settings
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from utils import cache
 from utils import (
     AppError,
     BadRequestError,
     ConflictError,
     InternalServerError,
     SuccessResponse,
+    cache,
     datetime_utc,
     fname,
 )

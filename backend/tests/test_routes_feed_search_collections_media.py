@@ -20,7 +20,9 @@ def test_home_feed(client, make_user, api_post):
     api_post(b, "reply", parent_post_id=p1, is_reply=True)
 
     assert ids(data(client.get("/api/v1/feed"))) == [p2, p1]
-    assert ids(data(client.get("/api/v1/feed?limit=1&offset=1", headers=a.headers))) == [p1]
+    assert ids(
+        data(client.get("/api/v1/feed?limit=1&offset=1", headers=a.headers))
+    ) == [p1]
     for bad in ("limit=0", "limit=31", "offset=-1"):
         assert client.get(f"/api/v1/feed?{bad}").status_code == 400
 
@@ -51,7 +53,10 @@ def test_followings_feed(client, make_user, api_post):
     client.post(f"/api/v1/users/{followed.id}/follow", headers=me.headers)
     # Following invalidates my cached followings feed
     assert ids(data(client.get("/api/v1/feed/followings", headers=me.headers))) == [pid]
-    assert client.get("/api/v1/feed/followings?limit=99", headers=me.headers).status_code == 400
+    assert (
+        client.get("/api/v1/feed/followings?limit=99", headers=me.headers).status_code
+        == 400
+    )
 
 
 def test_feed_viewer_flags(client, make_user, api_post):
@@ -61,9 +66,17 @@ def test_feed_viewer_flags(client, make_user, api_post):
     client.post(f"/api/v1/posts/{pid}/repost", headers=me.headers)
     client.post(f"/api/v1/posts/{pid}/like", headers=me.headers)
     post = data(client.get("/api/v1/feed", headers=me.headers))[0]["post"]
-    assert (post["is_bookmarked"], post["is_reposted"], post["is_liked"]) == (True, True, True)
+    assert (post["is_bookmarked"], post["is_reposted"], post["is_liked"]) == (
+        True,
+        True,
+        True,
+    )
     anon = data(client.get("/api/v1/feed"))[0]["post"]
-    assert (anon["is_bookmarked"], anon["is_reposted"], anon["reaction"]) == (False, False, None)
+    assert (anon["is_bookmarked"], anon["is_reposted"], anon["reaction"]) == (
+        False,
+        False,
+        None,
+    )
 
 
 # Search and trending -----------------------------------------------------
@@ -74,14 +87,20 @@ def test_search(client, make_user, api_post):
     target = make_user("findme")
     api_post(target, "looking for #memes here")
     assert client.get("/api/v1/search?q=find").status_code == 401  # auth required
-    people = data(client.get("/api/v1/search?q=findm&filter_by=people", headers=me.headers))
+    people = data(
+        client.get("/api/v1/search?q=findm&filter_by=people", headers=me.headers)
+    )
     assert [p["user_id"] for p in people] == [target.id]
-    posts = data(client.get("/api/v1/search?q=memes&filter_by=post", headers=me.headers))
+    posts = data(
+        client.get("/api/v1/search?q=memes&filter_by=post", headers=me.headers)
+    )
     assert len(posts) == 1
     allres = client.get("/api/v1/search?q=findme", headers=me.headers)
     assert allres.status_code == 200
     for bad in ("q=", "q=%20", "q=x&filter_by=nope", "q=x&limit=11", "q=x&offset=-1"):
-        assert client.get(f"/api/v1/search?{bad}", headers=me.headers).status_code == 400
+        assert (
+            client.get(f"/api/v1/search?{bad}", headers=me.headers).status_code == 400
+        )
 
 
 def test_search_suggestion(client, make_user):
@@ -129,41 +148,96 @@ def test_collections_crud(client, make_user, api_post):
     me, other = make_user(), make_user()
     pid = api_post(other)
     assert client.post("/api/v1/collections", json={"name": "x"}).status_code == 401
-    assert client.post("/api/v1/collections", json={}, headers=me.headers).status_code == 400
+    assert (
+        client.post("/api/v1/collections", json={}, headers=me.headers).status_code
+        == 400
+    )
 
     res = client.post(
-        "/api/v1/collections", json={"name": "Faves", "description": "d"}, headers=me.headers
+        "/api/v1/collections",
+        json={"name": "Faves", "description": "d"},
+        headers=me.headers,
     )
     assert res.status_code == 201
     cid = data(res)["id"]
 
     listed = data(client.get(f"/api/v1/collections/list/{me.id}", headers=me.headers))
     assert [c["id"] for c in listed] == [cid]
-    assert client.get(f"/api/v1/collections/list/{me.id}", headers=other.headers).status_code == 403
+    assert (
+        client.get(
+            f"/api/v1/collections/list/{me.id}", headers=other.headers
+        ).status_code
+        == 403
+    )
 
-    assert client.post(f"/api/v1/collections/{cid}/{pid}", headers=me.headers).status_code == 201
-    assert client.post(f"/api/v1/collections/{cid}/{pid}", headers=me.headers).status_code == 409
-    assert client.post(f"/api/v1/collections/{cid}/99999", headers=me.headers).status_code == 404
-    assert client.post(f"/api/v1/collections/{cid}/{pid}", headers=other.headers).status_code == 404
+    assert (
+        client.post(f"/api/v1/collections/{cid}/{pid}", headers=me.headers).status_code
+        == 201
+    )
+    assert (
+        client.post(f"/api/v1/collections/{cid}/{pid}", headers=me.headers).status_code
+        == 409
+    )
+    assert (
+        client.post(f"/api/v1/collections/{cid}/99999", headers=me.headers).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/v1/collections/{cid}/{pid}", headers=other.headers
+        ).status_code
+        == 404
+    )
 
     got = data(client.get(f"/api/v1/collections/{cid}", headers=me.headers))
     assert got["collection"]["post_count"] == 1
     assert ids(got["posts"]) == [pid]
-    assert client.get(f"/api/v1/collections/{cid}", headers=other.headers).status_code == 404
-    assert client.get(f"/api/v1/collections/{cid}?limit=0", headers=me.headers).status_code == 400
+    assert (
+        client.get(f"/api/v1/collections/{cid}", headers=other.headers).status_code
+        == 404
+    )
+    assert (
+        client.get(f"/api/v1/collections/{cid}?limit=0", headers=me.headers).status_code
+        == 400
+    )
 
-    res = client.patch(f"/api/v1/collections/{cid}", json={"name": "New"}, headers=me.headers)
+    res = client.patch(
+        f"/api/v1/collections/{cid}", json={"name": "New"}, headers=me.headers
+    )
     assert data(res)["name"] == "New"
-    assert client.patch(f"/api/v1/collections/{cid}", json={"name": " "}, headers=me.headers).status_code == 400
-    assert client.patch(f"/api/v1/collections/{cid}", json={"name": "x"}, headers=other.headers).status_code == 404
+    assert (
+        client.patch(
+            f"/api/v1/collections/{cid}", json={"name": " "}, headers=me.headers
+        ).status_code
+        == 400
+    )
+    assert (
+        client.patch(
+            f"/api/v1/collections/{cid}", json={"name": "x"}, headers=other.headers
+        ).status_code
+        == 404
+    )
 
-    assert client.delete(f"/api/v1/collections/{cid}/{pid}", headers=me.headers).status_code == 200
+    assert (
+        client.delete(
+            f"/api/v1/collections/{cid}/{pid}", headers=me.headers
+        ).status_code
+        == 200
+    )
     got = data(client.get(f"/api/v1/collections/{cid}", headers=me.headers))
     assert got["posts"] == []
 
-    assert client.delete(f"/api/v1/collections/{cid}", headers=other.headers).status_code == 404
-    assert client.delete(f"/api/v1/collections/{cid}", headers=me.headers).status_code == 200
-    assert client.get(f"/api/v1/collections/{cid}", headers=me.headers).status_code == 404
+    assert (
+        client.delete(f"/api/v1/collections/{cid}", headers=other.headers).status_code
+        == 404
+    )
+    assert (
+        client.delete(f"/api/v1/collections/{cid}", headers=me.headers).status_code
+        == 200
+    )
+    assert (
+        client.get(f"/api/v1/collections/{cid}", headers=me.headers).status_code == 404
+    )
 
 
 # Media -------------------------------------------------------------------
@@ -196,7 +270,10 @@ def test_media_download_of_uploaded_post(client, make_user):
     u = make_user()
     ok = client.post(
         "/api/v1/posts",
-        data={"post_title": "pic", "files": (io.BytesIO(b"\x89PNGdata"), "a.png", "image/png")},
+        data={
+            "post_title": "pic",
+            "files": (io.BytesIO(b"\x89PNGdata"), "a.png", "image/png"),
+        },
         headers=u.headers,
         content_type="multipart/form-data",
     )

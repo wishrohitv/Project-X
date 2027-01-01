@@ -129,9 +129,7 @@ def _create_post(
         session.flush()
 
         staged = [
-            counter_service.stage_deltas(
-                session, _parent_counter_deltas(new_post, +1)
-            ),
+            counter_service.stage_deltas(session, _parent_counter_deltas(new_post, +1)),
             # Reply and mention notifications for the thread and @mentions
             outbox.stage(
                 session,
@@ -414,7 +412,9 @@ def _delete_post(post_id: int, session_user_id: int):
                 )
             )
             if not owned:
-                raise UnAuthorizedError("You do not have permission to delete this post")
+                raise UnAuthorizedError(
+                    "You do not have permission to delete this post"
+                )
             session.rollback()
             return  # already deleted
         staged = [
@@ -614,7 +614,9 @@ def _user_posts(
     if cached_result:
         Log.info(f"Cache hit for user_posts: {redis_key}")
         return SuccessResponse(
-            data=json.loads(cached_result), message="Fetched user's post", status_code=200
+            data=json.loads(cached_result),
+            message="Fetched user's post",
+            status_code=200,
         )
 
     session = SessionLocal()
@@ -714,8 +716,10 @@ def _get_post_by_id(
     session_user_id: int | None = None,
 ):
     redis_key = cache.cache_key(
-        "post", ("feed", f"post:{post_id}", f"viewer:{session_user_id}"),
-        post_id, session_user_id,
+        "post",
+        ("feed", f"post:{post_id}", f"viewer:{session_user_id}"),
+        post_id,
+        session_user_id,
     )
     post = cache.get(redis_key)
     if post:
@@ -1025,7 +1029,9 @@ def _mark_post_as_template(
         )
         if not post:
             raise ResourceNotFoundError("Post not found")
-        post.is_template = (not post.is_template) if is_template is None else is_template
+        post.is_template = (
+            (not post.is_template) if is_template is None else is_template
+        )
         session.commit()
         session.refresh(post)
         _invalidate_post_caches(post_id)

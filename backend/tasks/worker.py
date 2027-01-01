@@ -103,7 +103,9 @@ class Worker:
             Log.error(f"Job {job.name} {job.id} moved to dead letter: unknown job")
             return "dead"
         started = time.perf_counter()
-        Log.info(f"Job {job.name} {job.id} starting (attempt {job.attempts}/{job.max_attempts})")
+        Log.info(
+            f"Job {job.name} {job.id} starting (attempt {job.attempts}/{job.max_attempts})"
+        )
         try:
             spec.func(**job.payload)
         except PermanentJobError as e:
@@ -126,9 +128,7 @@ class Worker:
             return outcome
         self.queue.ack(consumer_id, raw, job)
         elapsed = (time.perf_counter() - started) * 1000
-        Log.info(
-            f"Job {job.name} {job.id} completed in {elapsed:.1f}ms"
-        )
+        Log.info(f"Job {job.name} {job.id} completed in {elapsed:.1f}ms")
         return "done"
 
     def drain(self, max_jobs: int = 10_000, include_delayed: bool = False) -> int:
@@ -254,6 +254,7 @@ class Worker:
 
 def main(argv: list[str] | None = None) -> None:
     from constant import BACKGROUND_TASK_NUMBER_OF_THREADS
+
     from tasks import get_queue
 
     parser = argparse.ArgumentParser(description="Run the background job worker")

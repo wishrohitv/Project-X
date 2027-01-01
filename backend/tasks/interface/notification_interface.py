@@ -15,9 +15,10 @@ from models import Posts, Users
 from models.enums import NotificationType
 from modules import logging, select
 from repository.notification_repository import _create_notifications
-from tasks.registry import job
 from utils import get_usernames
 from utils.extensions import socketio
+
+from tasks.registry import job
 
 Log = logging.getLogger(__name__)
 
@@ -87,9 +88,7 @@ def reply_n_mention(
     text_usernames = [
         u for u in dict.fromkeys(get_usernames(text)) if u not in thread_usernames
     ]
-    wanted = [
-        u for u in thread_usernames + text_usernames if u not in ignore_username
-    ]
+    wanted = [u for u in thread_usernames + text_usernames if u not in ignore_username]
     if not wanted:
         return
 

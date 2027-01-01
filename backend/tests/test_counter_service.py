@@ -4,6 +4,7 @@ import uuid
 
 from repository import counter_repository
 from services import counter_service
+
 from tests.conftest import sql_row, sql_scalar
 
 
@@ -78,7 +79,9 @@ def test_counters_never_go_negative(make_user, make_post):
     assert sql_scalar("SELECT like_count FROM posts WHERE id = :i", i=post_id) == 0
 
 
-def test_crash_after_drain_is_recovered_by_next_flush(make_user, make_post, redis_client):
+def test_crash_after_drain_is_recovered_by_next_flush(
+    make_user, make_post, redis_client
+):
     post_id = make_post(make_user())
     counter_service.record_deltas(*_event(("post", post_id, "repost_count", 3)))
     batch_id = counter_service.drain()  # worker dies here, before applying
@@ -90,7 +93,9 @@ def test_crash_after_drain_is_recovered_by_next_flush(make_user, make_post, redi
     assert sql_scalar("SELECT repost_count FROM posts WHERE id = :i", i=post_id) == 3
 
 
-def test_crash_after_sql_commit_does_not_double_count(make_user, make_post, redis_client):
+def test_crash_after_sql_commit_does_not_double_count(
+    make_user, make_post, redis_client
+):
     """Applied in SQL, then died before deleting the in-flight batch."""
     post_id = make_post(make_user())
     counter_service.record_deltas(*_event(("post", post_id, "bookmark_count", 4)))
@@ -163,7 +168,9 @@ def test_reconcile_skips_entities_with_pending_activity(make_user, make_post):
     from sqlalchemy import text
 
     with engine.begin() as conn:
-        conn.execute(text("UPDATE posts SET like_count = 5 WHERE id = :p"), {"p": post_id})
+        conn.execute(
+            text("UPDATE posts SET like_count = 5 WHERE id = :p"), {"p": post_id}
+        )
     counter_service.record_deltas(*_event(("post", post_id, "like_count", 1)))
 
     stats = counter_service.reconcile()

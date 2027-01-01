@@ -17,7 +17,9 @@ def notif_count(kind=None, user_id=None):
     return sql_scalar(q, **params)
 
 
-def test_like_toggle_spam_creates_one_notification(client, make_user, api_post, run_jobs):
+def test_like_toggle_spam_creates_one_notification(
+    client, make_user, api_post, run_jobs
+):
     author, fan = make_user(), make_user()
     pid = api_post(author)
     for _ in range(5):
@@ -73,7 +75,9 @@ def test_mentions_and_replies(client, make_user, api_post, run_jobs):
     run_jobs()
     assert notif_count("mention", m1.id) == 1  # repeated mention -> one row
     assert notif_count("mention", m2.id) == 1
-    notice = client.get("/api/v1/notifications", headers=m1.headers).get_json()["data"][0]
+    notice = client.get("/api/v1/notifications", headers=m1.headers).get_json()["data"][
+        0
+    ]
     # Preview is the first 150 characters (was the single character at index 150)
     assert notice["notice"]["text"] == long_text[:150]
     assert notice["user"]["username"] == author.username
@@ -92,9 +96,8 @@ def test_mentions_and_replies(client, make_user, api_post, run_jobs):
 
 
 def test_mention_lookup_is_one_query(make_user, db):
-    from sqlalchemy import event
-
     from database import engine
+    from sqlalchemy import event
     from tasks.interface.notification_interface import reply_n_mention
 
     author = make_user()
@@ -155,9 +158,12 @@ def test_socket_server_joins_string_room():
     from settings import Settings
     from utils import generate_jwt_token
 
-    token = generate_jwt_token({"id": 42, "role": 3}, Settings.JWT_ACCESS_TOKEN_HASH_KEY, 5)
-    with patch("services.socket_service.join_room") as join, patch(
-        "services.socket_service.emit"
+    token = generate_jwt_token(
+        {"id": 42, "role": 3}, Settings.JWT_ACCESS_TOKEN_HASH_KEY, 5
+    )
+    with (
+        patch("services.socket_service.join_room") as join,
+        patch("services.socket_service.emit"),
     ):
         NotificationServer().on_auth_connect({"access_token": token})
     join.assert_called_once_with("42")
@@ -197,7 +203,9 @@ def test_list_pagination_and_validation(client, make_user, api_post, run_jobs):
     run_jobs()
     h = author.headers
     first = client.get("/api/v1/notifications?limit=2", headers=h).get_json()["data"]
-    second = client.get("/api/v1/notifications?limit=2&offset=2", headers=h).get_json()["data"]
+    second = client.get("/api/v1/notifications?limit=2&offset=2", headers=h).get_json()[
+        "data"
+    ]
     assert len(first) == 2 and len(second) == 1
     assert {n["id"] for n in first}.isdisjoint({n["id"] for n in second})
     # Newest first
@@ -213,7 +221,9 @@ def test_mention_filter(client, make_user, api_post, run_jobs):
     own = api_post(author)
     client.post(f"/api/v1/posts/{own}/like", headers=fan.headers)
     run_jobs()
-    all_ = client.get("/api/v1/notifications", headers=author.headers).get_json()["data"]
+    all_ = client.get("/api/v1/notifications", headers=author.headers).get_json()[
+        "data"
+    ]
     mentions = client.get(
         "/api/v1/notifications?mention=true", headers=author.headers
     ).get_json()["data"]
@@ -227,14 +237,26 @@ def test_mark_read_unread_count_and_cache(client, make_user, api_post, run_jobs)
     client.post(f"/api/v1/posts/{pid}/like", headers=fan.headers)
     run_jobs()
     h = author.headers
-    assert client.get("/api/v1/notifications/unread-count", headers=h).get_json()["data"] == {"count": 1}
-    listed = client.get("/api/v1/notifications", headers=h).get_json()["data"]  # cached now
+    assert client.get("/api/v1/notifications/unread-count", headers=h).get_json()[
+        "data"
+    ] == {"count": 1}
+    listed = client.get("/api/v1/notifications", headers=h).get_json()[
+        "data"
+    ]  # cached now
     nid = listed[0]["id"]
     assert listed[0]["read_at"] is None
 
-    assert client.patch(f"/api/v1/notifications/{nid}/clicked", headers=h).status_code == 200
-    assert client.patch(f"/api/v1/notifications/{nid}/clicked", headers=h).status_code == 409
-    assert client.get("/api/v1/notifications/unread-count", headers=h).get_json()["data"] == {"count": 0}
+    assert (
+        client.patch(f"/api/v1/notifications/{nid}/clicked", headers=h).status_code
+        == 200
+    )
+    assert (
+        client.patch(f"/api/v1/notifications/{nid}/clicked", headers=h).status_code
+        == 409
+    )
+    assert client.get("/api/v1/notifications/unread-count", headers=h).get_json()[
+        "data"
+    ] == {"count": 0}
     # The cached list was invalidated by the read
     again = client.get("/api/v1/notifications", headers=h).get_json()["data"]
     assert again[0]["read_at"] is not None
@@ -246,10 +268,17 @@ def test_cannot_mark_someone_elses_notification(client, make_user, api_post, run
     client.post(f"/api/v1/posts/{pid}/like", headers=fan.headers)
     run_jobs()
     nid = sql_scalar("SELECT id FROM notifications LIMIT 1")
-    assert client.patch(f"/api/v1/notifications/{nid}/clicked", headers=fan.headers).status_code == 400
+    assert (
+        client.patch(
+            f"/api/v1/notifications/{nid}/clicked", headers=fan.headers
+        ).status_code
+        == 400
+    )
 
 
-def test_new_notification_invalidates_cached_list(client, make_user, api_post, run_jobs):
+def test_new_notification_invalidates_cached_list(
+    client, make_user, api_post, run_jobs
+):
     author, fan = make_user(), make_user()
     h = author.headers
     assert client.get("/api/v1/notifications", headers=h).get_json()["data"] == []

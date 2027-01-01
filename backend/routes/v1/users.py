@@ -27,13 +27,13 @@ from repository.user_repository import (
 )
 from services.cloudinary_service import upload_media
 from utils import (
-    read_pagination,
     BadRequestError,
     ConflictError,
     ForbiddenError,
     InternalServerError,
     LoggedUser,
     SuccessResponse,
+    read_pagination,
 )
 
 users_blueprint = Blueprint("users", __name__)

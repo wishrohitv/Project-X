@@ -87,7 +87,9 @@ def test_repeated_requests_are_idempotent(client, make_user, api_post, run_jobs)
     assert sql_scalar("SELECT count(*) FROM likes") == 0
 
 
-def test_rapid_toggling_coalesces_to_the_final_state(client, make_user, api_post, run_jobs):
+def test_rapid_toggling_coalesces_to_the_final_state(
+    client, make_user, api_post, run_jobs
+):
     author, fan = make_user(), make_user()
     pid = api_post(author)
     sequence = ["like", "dislike", "like", "unlike", "dislike", "like"]
@@ -102,7 +104,9 @@ def test_rapid_toggling_coalesces_to_the_final_state(client, make_user, api_post
     assert sql_scalar("SELECT count(*) FROM counter_flush_batches") == 1
 
 
-def test_concurrent_likes_by_same_user_count_once(flask_app, client, make_user, api_post, run_jobs):
+def test_concurrent_likes_by_same_user_count_once(
+    flask_app, client, make_user, api_post, run_jobs
+):
     author, fan = make_user(), make_user()
     pid = api_post(author)
     barrier = threading.Barrier(8)
@@ -111,7 +115,9 @@ def test_concurrent_likes_by_same_user_count_once(flask_app, client, make_user, 
     def hit():
         c = flask_app.test_client()
         barrier.wait()
-        codes.append(c.post(f"/api/v1/posts/{pid}/like", headers=fan.headers).status_code)
+        codes.append(
+            c.post(f"/api/v1/posts/{pid}/like", headers=fan.headers).status_code
+        )
 
     threads = [threading.Thread(target=hit) for _ in range(8)]
     for t in threads:
@@ -124,7 +130,9 @@ def test_concurrent_likes_by_same_user_count_once(flask_app, client, make_user, 
     assert post_counts(pid)["like_count"] == 1
 
 
-def test_concurrent_likes_by_many_users(flask_app, client, make_user, api_post, run_jobs):
+def test_concurrent_likes_by_many_users(
+    flask_app, client, make_user, api_post, run_jobs
+):
     author = make_user()
     fans = [make_user() for _ in range(10)]
     pid = api_post(author)
@@ -169,7 +177,13 @@ def test_reply_and_quote_counts_follow_visibility_and_deletes(
     pid = api_post(author)
     reply_id = api_post(other, "a reply", parent_post_id=pid, is_reply=True)
     quote_id = api_post(other, "a quote", parent_post_id=pid)
-    api_post(other, "private reply", parent_post_id=pid, is_reply=True, post_visibility="false")
+    api_post(
+        other,
+        "private reply",
+        parent_post_id=pid,
+        is_reply=True,
+        post_visibility="false",
+    )
     run_jobs()
     assert post_counts(pid)["reply_count"] == 1  # private reply not counted
     assert post_counts(pid)["quote_count"] == 1
@@ -178,16 +192,25 @@ def test_reply_and_quote_counts_follow_visibility_and_deletes(
     assert profile_counts(author.id)["post_count"] == 1
 
     # Hiding and re-showing a reply moves the parent count
-    client.patch(f"/api/v1/posts/{reply_id}", json={"visibility": False}, headers=other.headers)
+    client.patch(
+        f"/api/v1/posts/{reply_id}", json={"visibility": False}, headers=other.headers
+    )
     run_jobs()
     assert post_counts(pid)["reply_count"] == 0
-    client.patch(f"/api/v1/posts/{reply_id}", json={"visibility": True}, headers=other.headers)
+    client.patch(
+        f"/api/v1/posts/{reply_id}", json={"visibility": True}, headers=other.headers
+    )
     run_jobs()
     assert post_counts(pid)["reply_count"] == 1
 
     # Deleting twice decrements once
     for _ in range(2):
-        assert client.delete(f"/api/v1/posts/{quote_id}", headers=other.headers).status_code == 201
+        assert (
+            client.delete(
+                f"/api/v1/posts/{quote_id}", headers=other.headers
+            ).status_code
+            == 201
+        )
     client.delete(f"/api/v1/posts/{reply_id}", headers=other.headers)
     run_jobs()
     assert post_counts(pid)["quote_count"] == 0
@@ -199,13 +222,19 @@ def test_follow_counts(client, make_user, run_jobs):
     a, b, c = make_user(), make_user(), make_user()
     client.post(f"/api/v1/users/{a.id}/follow", headers=b.headers)
     client.post(f"/api/v1/users/{a.id}/follow", headers=c.headers)
-    assert client.post(f"/api/v1/users/{a.id}/follow", headers=c.headers).status_code == 409
+    assert (
+        client.post(f"/api/v1/users/{a.id}/follow", headers=c.headers).status_code
+        == 409
+    )
     run_jobs()
     assert profile_counts(a.id)["follower_count"] == 2
     assert profile_counts(b.id)["following_count"] == 1
 
     client.delete(f"/api/v1/users/{a.id}/follow", headers=b.headers)
-    assert client.delete(f"/api/v1/users/{a.id}/follow", headers=b.headers).status_code == 409
+    assert (
+        client.delete(f"/api/v1/users/{a.id}/follow", headers=b.headers).status_code
+        == 409
+    )
     run_jobs()
     assert profile_counts(a.id)["follower_count"] == 1
     assert profile_counts(b.id)["following_count"] == 0
@@ -225,7 +254,9 @@ def test_counts_in_api_responses_after_flush(client, make_user, api_post, run_jo
     react(client, fan, pid, "POST", "dislike")
     run_jobs()
 
-    post = client.get(f"/api/v1/posts/{pid}", headers=fan.headers).get_json()["data"]["post"]
+    post = client.get(f"/api/v1/posts/{pid}", headers=fan.headers).get_json()["data"][
+        "post"
+    ]
     assert post["dislike_count"] == 1 and post["like_count"] == 0
     assert post["reaction"] == "dislike" and post["is_disliked"] is True
     assert post["is_liked"] is False
@@ -247,7 +278,9 @@ def test_reaction_survives_redis_outage_via_outbox_relay(
 
     monkeypatch.setattr(queue, "enqueue", redis_down)
     react(client, fan, pid, "POST", "like")  # the write still succeeds
-    assert sql_scalar("SELECT count(*) FROM outbox_events WHERE published_at IS NULL") == 2
+    assert (
+        sql_scalar("SELECT count(*) FROM outbox_events WHERE published_at IS NULL") == 2
+    )
     monkeypatch.undo()
 
     run_jobs()
@@ -258,7 +291,9 @@ def test_reaction_survives_redis_outage_via_outbox_relay(
     assert outbox.relay(min_age_seconds=0) == 2
     run_jobs()
     assert post_counts(pid)["like_count"] == 1
-    assert sql_scalar("SELECT count(*) FROM outbox_events WHERE published_at IS NULL") == 0
+    assert (
+        sql_scalar("SELECT count(*) FROM outbox_events WHERE published_at IS NULL") == 0
+    )
 
 
 def test_outbox_republish_does_not_double_count(client, make_user, api_post, run_jobs):
@@ -300,4 +335,6 @@ def test_interactions_with_private_or_deleted_posts_are_404(
         res = client.post(f"/api/v1/posts/{pid}/{kind}", headers=other.headers)
         assert res.status_code == 404
     # The owner may react to their own private post
-    assert client.post(f"/api/v1/posts/{private}/{kind}", headers=author.headers).status_code in (200, 201)
+    assert client.post(
+        f"/api/v1/posts/{private}/{kind}", headers=author.headers
+    ).status_code in (200, 201)

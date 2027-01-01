@@ -5,9 +5,9 @@ a handler by name and pass JSON-serializable keyword arguments.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from collections.abc import Callable
 
 from settings import Settings
 

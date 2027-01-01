@@ -66,7 +66,9 @@ def bump_throttled(scope: str, min_interval: int) -> bool:
     and never serve a hit under write load.
     """
     try:
-        if not _redis().set(f"{_PREFIX}{scope}:throttle", "1", nx=True, ex=min_interval):
+        if not _redis().set(
+            f"{_PREFIX}{scope}:throttle", "1", nx=True, ex=min_interval
+        ):
             return False
     except Exception as e:
         Log.warning(f"Cache invalidation failed: {e}")

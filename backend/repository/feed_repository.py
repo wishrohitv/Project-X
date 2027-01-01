@@ -1,5 +1,14 @@
 from database import SessionLocal
-from models import Bookmark, Follower, Likes, Posts, Profile, ReactionType, Reposts, Users
+from models import (
+    Bookmark,
+    Follower,
+    Likes,
+    Posts,
+    Profile,
+    ReactionType,
+    Reposts,
+    Users,
+)
 from modules import (
     USE_CLOUDINARY_STORAGE,
     aliased,
@@ -257,7 +266,11 @@ def _query_posts(
         stmt = stmt.where(*conditions)
 
         if order_by == "popular":
-            ordering = (Posts.like_count.desc(), Posts.created_at.desc(), Posts.id.desc())
+            ordering = (
+                Posts.like_count.desc(),
+                Posts.created_at.desc(),
+                Posts.id.desc(),
+            )
         else:
             # id breaks timestamp ties so offset pagination is stable
             ordering = (Posts.created_at.desc(), Posts.id.desc())

@@ -1,10 +1,10 @@
 from modules import (
     JSONB,
-    Index,
-    Integer,
     TIMESTAMP,
     Enum,
     ForeignKey,
+    Index,
+    Integer,
     List,
     Mapped,
     Optional,

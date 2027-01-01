@@ -1,11 +1,11 @@
 from modules import (
     TIMESTAMP,
     ForeignKey,
+    Index,
     Integer,
     List,
     Mapped,
     Optional,
-    Index,
     String,
     UniqueConstraint,
     datetime,

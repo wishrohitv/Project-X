@@ -271,7 +271,9 @@ class RedisQueue:
                 moved += 1
             self.redis.zrem(self.k_consumers, consumer_id)
         if moved:
-            Log.warning(f"Requeued {moved} orphaned job(s) from {len(stale)} consumer(s)")
+            Log.warning(
+                f"Requeued {moved} orphaned job(s) from {len(stale)} consumer(s)"
+            )
         return moved
 
     # Dead letters -----------------------------------------------------

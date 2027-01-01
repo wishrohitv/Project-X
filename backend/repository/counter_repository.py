@@ -8,11 +8,10 @@ write paths must agree with them; reconciliation repairs any drift.
 
 from __future__ import annotations
 
-from sqlalchemy import bindparam, func, text, update
-from sqlalchemy.dialects.postgresql import insert
-
 from database import SessionLocal
 from models import CounterFlushBatch, Posts, Profile
+from sqlalchemy import bindparam, func, text, update
+from sqlalchemy.dialects.postgresql import insert
 
 POST_FIELDS = (
     "like_count",
@@ -109,7 +108,9 @@ def apply_batch(batch_id: str, deltas: dict[tuple[str, int], dict[str, int]]) ->
 
 def _id_bounds(session, table_sql: str, column: str) -> tuple[int, int]:
     row = session.execute(
-        text(f"SELECT coalesce(min({column}), 0), coalesce(max({column}), 0) FROM {table_sql}")
+        text(
+            f"SELECT coalesce(min({column}), 0), coalesce(max({column}), 0) FROM {table_sql}"
+        )
     ).one()
     return int(row[0]), int(row[1])
 

@@ -1,4 +1,4 @@
-from modules import Namespace, emit, join_room, jwt, request, rooms, logging
+from modules import Namespace, emit, join_room, jwt, logging, request, rooms
 from settings import Settings
 from utils import decode_jwt_token
 from utils.extensions import socketio

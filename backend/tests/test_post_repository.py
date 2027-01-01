@@ -103,7 +103,9 @@ def test_query_posts_reads_counter_columns(ctx, make_user, make_post):
     assert "count(" not in selects[0].lower()
 
 
-def test_query_posts_pagination_is_stable_on_equal_timestamps(ctx, make_user, make_post):
+def test_query_posts_pagination_is_stable_on_equal_timestamps(
+    ctx, make_user, make_post
+):
     from database import engine
     from models import Posts
     from repository.feed_repository import _query_posts
@@ -136,7 +138,11 @@ def test_get_user_profile_reads_counter_columns(ctx, make_user):
         )
     res, statements = _count_selects(lambda: _get_user_profile(_user_id=user.id))
     data = _body(res)
-    assert (data["post_count"], data["follower_count"], data["following_count"]) == (3, 5, 8)
+    assert (data["post_count"], data["follower_count"], data["following_count"]) == (
+        3,
+        5,
+        8,
+    )
     assert not any("count(" in s.lower() for s in statements)
 
 

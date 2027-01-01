@@ -15,7 +15,9 @@ from sqlalchemy.engine import make_url
 
 from tests.conftest import TEST_DATABASE_URL
 
-pytestmark = pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL not set")
+pytestmark = pytest.mark.skipif(
+    not TEST_DATABASE_URL, reason="TEST_DATABASE_URL not set"
+)
 
 HEAD = "c4f1a9d2e7b3"
 PREVIOUS = "76308f3e4d2c"
@@ -57,7 +59,8 @@ def _seed_legacy(conn):
         )
         if with_profile:
             conn.execute(
-                text("INSERT INTO profile (user_id, country) VALUES (:i, 'in')"), {"i": uid}
+                text("INSERT INTO profile (user_id, country) VALUES (:i, 'in')"),
+                {"i": uid},
             )
 
     conn.execute(text("INSERT INTO role (id, role) VALUES (3, 'user')"))
@@ -113,7 +116,9 @@ def test_migration_backfills_and_round_trips(scratch_url, monkeypatch):
         cols = {
             r[0]
             for r in conn.execute(
-                text("SELECT column_name FROM information_schema.columns WHERE table_name='posts'")
+                text(
+                    "SELECT column_name FROM information_schema.columns WHERE table_name='posts'"
+                )
             )
         }
         assert "like_count" not in cols
@@ -124,7 +129,9 @@ def test_migration_backfills_and_round_trips(scratch_url, monkeypatch):
     with engine.connect() as conn:
         q = lambda sql: conn.execute(text(sql)).all()  # noqa: E731
         # Existing likes kept, as likes; duplicates collapsed
-        assert q("SELECT post_id, user_id, reaction::text FROM likes ORDER BY 1, 2") == [
+        assert q(
+            "SELECT post_id, user_id, reaction::text FROM likes ORDER BY 1, 2"
+        ) == [
             (1, 2, "like"),
             (1, 3, "like"),
             (5, 1, "like"),
@@ -156,13 +163,20 @@ def test_migration_backfills_and_round_trips(scratch_url, monkeypatch):
             (TRUE_POST_COUNTS, "posts", "id"),
             (TRUE_PROFILE_COUNTS, "profile", "user_id"),
         ):
-            rows = conn.execute(
-                text(truth), {"after_id": 0, "upto_id": 10**9}
-            ).mappings().all()
+            rows = (
+                conn.execute(text(truth), {"after_id": 0, "upto_id": 10**9})
+                .mappings()
+                .all()
+            )
             for row in rows:
-                stored = conn.execute(
-                    text(f"SELECT * FROM {table} WHERE {key} = :i"), {"i": row["id"]}
-                ).mappings().one()
+                stored = (
+                    conn.execute(
+                        text(f"SELECT * FROM {table} WHERE {key} = :i"),
+                        {"i": row["id"]},
+                    )
+                    .mappings()
+                    .one()
+                )
                 for field, value in row.items():
                     if field != "id":
                         assert stored[field] == value, (table, row["id"], field)
@@ -170,12 +184,16 @@ def test_migration_backfills_and_round_trips(scratch_url, monkeypatch):
     # Unique constraint now rejects a second reaction row
     with engine.begin() as conn:
         conn.execute(
-            text("INSERT INTO likes (post_id, user_id, reaction, created_at) VALUES (5, 2, 'dislike', now())")
+            text(
+                "INSERT INTO likes (post_id, user_id, reaction, created_at) VALUES (5, 2, 'dislike', now())"
+            )
         )
     with pytest.raises(Exception):
         with engine.begin() as conn:
             conn.execute(
-                text("INSERT INTO likes (post_id, user_id, created_at) VALUES (1, 2, now())")
+                text(
+                    "INSERT INTO likes (post_id, user_id, created_at) VALUES (1, 2, now())"
+                )
             )
 
     # Downgrade drops dislikes instead of turning them into likes
@@ -184,5 +202,8 @@ def test_migration_backfills_and_round_trips(scratch_url, monkeypatch):
         assert conn.execute(text("SELECT count(*) FROM likes")).scalar() == 3
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT like_count FROM posts WHERE id = 1")).scalar() == 2
+        assert (
+            conn.execute(text("SELECT like_count FROM posts WHERE id = 1")).scalar()
+            == 2
+        )
     engine.dispose()

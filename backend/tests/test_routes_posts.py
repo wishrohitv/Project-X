@@ -19,14 +19,16 @@ def test_create_post_validation(client, make_user):
     assert client.post("/api/v1/posts", data={"post_title": "x"}).status_code == 401
     assert client.post("/api/v1/posts", data={}, headers=u.headers).status_code == 400
     assert (
-        client.post("/api/v1/posts", data={"post_title": "   "}, headers=u.headers).status_code
+        client.post(
+            "/api/v1/posts", data={"post_title": "   "}, headers=u.headers
+        ).status_code
         == 400
     )
     res = client.post(
         "/api/v1/posts?is_reply=true", data={"post_title": "r"}, headers=u.headers
     )
     assert res.status_code == 400  # reply without parent
-    for bad in ('{"a": 1}', "not json", '[1, 2]'):
+    for bad in ('{"a": 1}', "not json", "[1, 2]"):
         res = client.post(
             "/api/v1/posts",
             data={"post_title": "x", "post_replying_to": bad},
@@ -34,7 +36,9 @@ def test_create_post_validation(client, make_user):
         )
         assert res.status_code == 400, bad
     res = client.post(
-        "/api/v1/posts?parent_post_id=99999", data={"post_title": "q"}, headers=u.headers
+        "/api/v1/posts?parent_post_id=99999",
+        data={"post_title": "q"},
+        headers=u.headers,
     )
     assert res.status_code == 404  # parent doesn't exist
 
@@ -73,14 +77,18 @@ def test_get_post_visibility_rules(client, make_user, api_post):
 
     assert client.get(f"/api/v1/posts/{public}").status_code == 200
     assert client.get(f"/api/v1/posts/{private}").status_code == 404
-    assert client.get(f"/api/v1/posts/{private}", headers=other.headers).status_code == 403
+    assert (
+        client.get(f"/api/v1/posts/{private}", headers=other.headers).status_code == 403
+    )
     res = client.get(f"/api/v1/posts/{private}", headers=owner.headers)
     assert res.status_code == 200 and data(res)["post"]["visibility"] is False
     assert client.get("/api/v1/posts/99999").status_code == 404
 
     client.delete(f"/api/v1/posts/{public}", headers=owner.headers)
     assert client.get(f"/api/v1/posts/{public}").status_code == 404
-    assert client.get(f"/api/v1/posts/{public}", headers=owner.headers).status_code == 404
+    assert (
+        client.get(f"/api/v1/posts/{public}", headers=owner.headers).status_code == 404
+    )
 
 
 def test_post_schema_exposes_counts_and_reaction(client, make_user, api_post):
@@ -111,11 +119,16 @@ def test_user_posts_lists(client, make_user, api_post, run_jobs):
     private = api_post(owner, "secret", post_visibility="false")
     reply = api_post(owner, "reply", parent_post_id=p1, is_reply=True)
 
-    anon = [p["post"]["post_id"] for p in data(client.get(f"/api/v1/posts/{owner.username}"))]
+    anon = [
+        p["post"]["post_id"]
+        for p in data(client.get(f"/api/v1/posts/{owner.username}"))
+    ]
     assert anon == [p2, p1]  # newest first, no replies, no private
     mine = [
         p["post"]["post_id"]
-        for p in data(client.get(f"/api/v1/posts/{owner.username}", headers=owner.headers))
+        for p in data(
+            client.get(f"/api/v1/posts/{owner.username}", headers=owner.headers)
+        )
     ]
     assert mine == [private, p2, p1]
 
@@ -131,7 +144,9 @@ def test_user_posts_lists(client, make_user, api_post, run_jobs):
 
     page = data(client.get(f"/api/v1/posts/{owner.username}?limit=1&offset=1"))
     assert len(page) == 1
-    assert client.get(f"/api/v1/posts/{owner.username}?order_by=random").status_code == 400
+    assert (
+        client.get(f"/api/v1/posts/{owner.username}?order_by=random").status_code == 400
+    )
     assert client.get(f"/api/v1/posts/{owner.username}?limit=0").status_code == 400
     assert client.get(f"/api/v1/posts/{owner.username}?offset=-1").status_code == 400
     assert client.get("/api/v1/posts/ghost").status_code == 404
@@ -173,7 +188,9 @@ def test_post_replies_route(client, make_user, api_post):
     owner, other = make_user(), make_user()
     pid = api_post(owner)
     r1 = api_post(other, "r1", parent_post_id=pid, is_reply=True)
-    api_post(other, "hidden", parent_post_id=pid, is_reply=True, post_visibility="false")
+    api_post(
+        other, "hidden", parent_post_id=pid, is_reply=True, post_visibility="false"
+    )
     api_post(other, "quote", parent_post_id=pid)
     res = client.get(f"/api/v1/posts/{pid}/replies")
     assert [p["post"]["post_id"] for p in data(res)] == [r1]
@@ -202,7 +219,10 @@ def test_interacted_user_lists(client, make_user, api_post, path, action):
     rows = data(client.get(url, headers=viewer.headers))
     assert [r["user_id"] for r in rows] == [fan.id]
     assert client.get(f"{url}?limit=20", headers=viewer.headers).status_code == 400
-    assert client.get(f"/api/v1/posts/99999/{path}", headers=viewer.headers).status_code == 404
+    assert (
+        client.get(f"/api/v1/posts/99999/{path}", headers=viewer.headers).status_code
+        == 404
+    )
 
 
 def test_liked_users_excludes_dislikers(client, make_user, api_post):
@@ -221,7 +241,9 @@ def test_quoted_users(client, make_user, api_post):
     api_post(owner, "reply", parent_post_id=pid, is_reply=True)
     url = f"/api/v1/posts/{pid}/qouted-users"
     assert client.get(url).status_code == 401
-    assert [r["user_id"] for r in data(client.get(url, headers=owner.headers))] == [quoter.id]
+    assert [r["user_id"] for r in data(client.get(url, headers=owner.headers))] == [
+        quoter.id
+    ]
     assert client.get(f"{url}?limit=25", headers=owner.headers).status_code == 400
 
 
@@ -233,13 +255,17 @@ def test_interactions_require_auth_and_existing_post(client, make_user, kind):
     u = make_user()
     assert client.post(f"/api/v1/posts/1/{kind}").status_code == 401
     assert client.delete(f"/api/v1/posts/1/{kind}").status_code == 401
-    assert client.post(f"/api/v1/posts/99999/{kind}", headers=u.headers).status_code == 404
+    assert (
+        client.post(f"/api/v1/posts/99999/{kind}", headers=u.headers).status_code == 404
+    )
 
 
 def test_reaction_responses(client, make_user, api_post):
     owner, fan = make_user(), make_user()
     pid = api_post(owner)
-    assert data(client.post(f"/api/v1/posts/{pid}/like", headers=fan.headers))["is_liked"]
+    assert data(client.post(f"/api/v1/posts/{pid}/like", headers=fan.headers))[
+        "is_liked"
+    ]
     switched = data(client.post(f"/api/v1/posts/{pid}/dislike", headers=fan.headers))
     assert switched == {"reaction": "dislike", "is_liked": False, "is_disliked": True}
     assert sql_scalar("SELECT count(*) FROM likes WHERE post_id = :p", p=pid) == 1
@@ -257,9 +283,9 @@ def test_bookmark_and_repost_are_idempotent(client, make_user, api_post):
     second = client.post(f"/api/v1/posts/{pid}/bookmark", headers=fan.headers)
     assert (first.status_code, second.status_code) == (201, 200)
     assert data(second) == {"is_bookmarked": True}  # was toggled off before
-    assert data(client.delete(f"/api/v1/posts/{pid}/bookmark", headers=fan.headers)) == {
-        "is_bookmarked": False
-    }
+    assert data(
+        client.delete(f"/api/v1/posts/{pid}/bookmark", headers=fan.headers)
+    ) == {"is_bookmarked": False}
     assert data(client.post(f"/api/v1/posts/{pid}/repost", headers=fan.headers)) == {
         "is_reposted": True
     }
@@ -275,7 +301,10 @@ def test_template_mark_unmark(client, make_user, api_post):
     owner, other = make_user(), make_user()
     pid = api_post(owner)
     assert client.post(f"/api/v1/posts/{pid}/template").status_code == 401
-    assert client.post(f"/api/v1/posts/{pid}/template", headers=other.headers).status_code == 404
+    assert (
+        client.post(f"/api/v1/posts/{pid}/template", headers=other.headers).status_code
+        == 404
+    )
     for _ in range(2):  # idempotent
         res = client.post(f"/api/v1/posts/{pid}/template", headers=owner.headers)
         assert data(res) == {"is_template": True}
@@ -288,15 +317,25 @@ def test_update_post(client, make_user, api_post):
     pid = api_post(owner, "before")
     url = f"/api/v1/posts/{pid}"
     assert client.patch(url, json={"title": "x"}).status_code == 401
-    assert client.patch(url, json={"title": "x"}, headers=other.headers).status_code == 401
+    assert (
+        client.patch(url, json={"title": "x"}, headers=other.headers).status_code == 401
+    )
     assert client.patch(url, json={}, headers=owner.headers).status_code == 400
     assert client.patch(url, data="nope", headers=owner.headers).status_code == 400
-    assert client.patch(url, json={"age_rating": "R"}, headers=owner.headers).status_code == 400
-    assert client.patch(url, json={"visibility": "yes"}, headers=owner.headers).status_code == 400
+    assert (
+        client.patch(url, json={"age_rating": "R"}, headers=owner.headers).status_code
+        == 400
+    )
+    assert (
+        client.patch(url, json={"visibility": "yes"}, headers=owner.headers).status_code
+        == 400
+    )
 
     client.get(url)  # cache it
     res = client.patch(
-        url, json={"title": "after", "age_rating": "NSFW", "tags": ["a"]}, headers=owner.headers
+        url,
+        json={"title": "after", "age_rating": "NSFW", "tags": ["a"]},
+        headers=owner.headers,
     )
     assert res.status_code == 200
     post = data(client.get(url))["post"]
@@ -307,8 +346,12 @@ def test_delete_post(client, make_user, api_post):
     owner, other = make_user(), make_user()
     pid = api_post(owner)
     assert client.delete(f"/api/v1/posts/{pid}").status_code == 401
-    assert client.delete(f"/api/v1/posts/{pid}", headers=other.headers).status_code == 401
-    assert client.delete(f"/api/v1/posts/{pid}", headers=owner.headers).status_code == 201
+    assert (
+        client.delete(f"/api/v1/posts/{pid}", headers=other.headers).status_code == 401
+    )
+    assert (
+        client.delete(f"/api/v1/posts/{pid}", headers=owner.headers).status_code == 201
+    )
     assert sql_scalar("SELECT is_deleted FROM posts WHERE id = :p", p=pid) is True
 
 
@@ -320,4 +363,9 @@ def test_report_post(client, make_user, api_post):
         f"/api/v1/posts/{pid}/report", json={"reason": "spam"}, headers=reporter.headers
     )
     assert res.status_code == 201
-    assert client.post("/api/v1/posts/99999/report", json={}, headers=reporter.headers).status_code == 404
+    assert (
+        client.post(
+            "/api/v1/posts/99999/report", json={}, headers=reporter.headers
+        ).status_code
+        == 404
+    )

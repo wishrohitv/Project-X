@@ -4,11 +4,11 @@ from modules import (
     SEREVR_ALLOWED_UPLOAD_FILE_SIZE,
     Flask,
     jsonify,
+    logging,
     os,
     request,
     time,
     traceback,
-    logging,
 )
 from repository.init_db_setup import init_db_setup
 from services.socket_service import NotificationServer

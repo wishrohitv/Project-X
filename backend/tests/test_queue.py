@@ -4,7 +4,6 @@ import threading
 import time
 
 import pytest
-
 from tasks.queue import Job, PermanentJobError, RedisQueue, backoff_seconds
 from tasks.registry import job
 from tasks.worker import PeriodicJob, Worker
