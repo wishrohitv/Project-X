@@ -1,4 +1,4 @@
-from database import SessionLocal, redis_client
+from database import SessionLocal
 from models import Notifications, Profile, Users
 from models.enums import NotificationType
 from modules import (
@@ -12,12 +12,13 @@ from modules import (
     url_for,
 )
 from settings import Settings
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from utils import cache
 from utils import (
     AppError,
     BadRequestError,
     ConflictError,
     InternalServerError,
-    ResourceNotFoundError,
     SuccessResponse,
     datetime_utc,
     fname,
@@ -26,38 +27,83 @@ from utils import (
 Log = logging.getLogger(__name__)
 
 
+def _create_notifications(rows: list[dict]) -> list[dict]:
+    """
+    Insert notifications in one statement. Rows whose dedupe_key already
+    exists are skipped. Returns the rows actually inserted (id, user_id,
+    type, notice), so callers push live events only for new ones.
+    """
+    if not rows:
+        return []
+    session = SessionLocal()
+    try:
+        now = datetime_utc()
+        values = [
+            {
+                "user_id": r.get("user_id"),
+                "author_user_id": r.get("author_user_id"),
+                "type": r["type"],
+                "notice": r.get("notice"),
+                "dedupe_key": r.get("dedupe_key"),
+                "created_at": now,
+                "updated_at": now,
+            }
+            for r in rows
+        ]
+        result = session.execute(
+            pg_insert(Notifications)
+            .values(values)
+            .on_conflict_do_nothing(constraint="uq_notifications_dedupe_key")
+            .returning(
+                Notifications.id,
+                Notifications.user_id,
+                Notifications.type,
+                Notifications.notice,
+            )
+        )
+        inserted = [dict(r._mapping) for r in result]
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+    cache.bump(*{f"notifications:{r['user_id']}" for r in inserted if r["user_id"]})
+    return inserted
+
+
 def _create_notification(
     user_id: int | None,
     author_user_id: int | None,
     notice: dict[str, str | int] | None,
     type: NotificationType,
+    dedupe_key: str | None = None,
 ):
-    session = SessionLocal()
-    try:
-        notification = Notifications(
-            user_id=user_id,
-            author_user_id=author_user_id,
-            notice=notice,
-            type=type,
-        )
-        session.add(notification)
-        session.commit()
-
-    except Exception as e:
-        session.rollback()
-        raise InternalServerError(str(e))
-    finally:
-        session.close()
+    return _create_notifications(
+        [
+            {
+                "user_id": user_id,
+                "author_user_id": author_user_id,
+                "notice": notice,
+                "type": type,
+                "dedupe_key": dedupe_key,
+            }
+        ]
+    )
 
 
 def _get_notifications(
     session_user_id: int, mention: bool = False, limit: int = 15, offset: int = 0
 ):
-    session = SessionLocal()
-
-    redis_key = f"notifications:{session_user_id}:{offset}:{limit}:mention:{mention}"
-
-    cached_result = redis_client.get(redis_key)
+    redis_key = cache.cache_key(
+        "notifications",
+        (f"notifications:{session_user_id}",),
+        session_user_id,
+        offset,
+        limit,
+        f"mention:{mention}",
+    )
+    cached_result = cache.get(redis_key)
     if cached_result:
         Log.info("Redis cache hit for notifications")
         return SuccessResponse(
@@ -66,7 +112,7 @@ def _get_notifications(
             status_code=200,
         )
 
-    condition = []
+    condition = [Notifications.deleted_at.is_(None)]
     if mention:
         condition.append(Notifications.type == NotificationType.mention)
         condition.append(
@@ -80,6 +126,7 @@ def _get_notifications(
             )
         )
 
+    session = SessionLocal()
     try:
         result = (
             session.query(
@@ -93,15 +140,13 @@ def _get_notifications(
             .outerjoin(Users, Users.id == Notifications.author_user_id)
             .outerjoin(Profile, Users.id == Profile.user_id)
             .filter(*condition)
-            .order_by(Notifications.created_at.desc())
+            .order_by(Notifications.created_at.desc(), Notifications.id.desc())
             .offset(offset)
             .limit(limit)
             .all()
         )
 
-        if not result:
-            raise ResourceNotFoundError("No notification found")
-
+        # An empty page is a normal result, not a 404
         notifications = [
             {
                 "id": notice[0].id,
@@ -125,7 +170,7 @@ def _get_notifications(
             for notice in result
         ]
         Log.info("Redis cache miss for notifications")
-        redis_client.set(redis_key, json.dumps(notifications), ex=120)
+        cache.put(redis_key, json.dumps(notifications), ttl=120)
         return SuccessResponse(
             data=notifications,
             message="Notification fetched successfully",
@@ -156,13 +201,14 @@ def _track_notification_click(session_user_id: int, notification_id: int):
         # Update the notification
         notification.read_at = datetime_utc()
         session.commit()
+        cache.bump(f"notifications:{session_user_id}")
 
         return SuccessResponse(data={})
     except AppError:
         raise
     except Exception as e:
         session.rollback()
-        raise InternalServerError("Error while fetching notifications") from e
+        raise InternalServerError("Error while updating notification") from e
     finally:
         session.close()
 
@@ -171,7 +217,7 @@ def _unread_count_notification(session_user_id: int):
     session = SessionLocal()
     try:
         stmt = select(func.count(Notifications.id)).filter_by(
-            user_id=session_user_id, read_at=None
+            user_id=session_user_id, read_at=None, deleted_at=None
         )
         result = session.execute(stmt).scalar()
         return SuccessResponse(data={"count": result or 0})

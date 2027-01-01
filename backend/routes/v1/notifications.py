@@ -11,6 +11,7 @@ from utils import (
     LoggedUser,
     RateLimitExceededError,
     SuccessResponse,
+    read_pagination,
 )
 
 notification_blueprint = Blueprint("notifications", __name__)
@@ -29,8 +30,7 @@ def get_notifications(logged_user: LoggedUser, *args, **kwargs):
 
     session_user_id = logged_user.user_id
     mention = str(request.args.get("mention", default=False)).lower() == "true"
-    limit = request.args.get("limit", default=15, type=int)
-    offset = request.args.get("offset", default=0, type=int)
+    limit, offset = read_pagination(default_limit=15, max_limit=50)
 
     return _get_notifications(session_user_id, mention, limit=limit, offset=offset)
 

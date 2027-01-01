@@ -35,7 +35,9 @@ class NotificationServer(Namespace):
 
         if decoded_token:
             user_id = decoded_token["payload"]["id"]
-            join_room(user_id)
+            # Emits target to=str(user_id); an int room never matched, so no
+            # live notification was ever delivered
+            join_room(str(user_id))
             emit("on_connect", {"success": True})
             Log.info(f"Client connected successfully. User ID: {user_id}")
         else:

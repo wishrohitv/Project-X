@@ -7,6 +7,7 @@ from modules import (
     Mapped,
     Optional,
     String,
+    UniqueConstraint,
     datetime,
     mapped_column,
     relationship,
@@ -19,6 +20,9 @@ from .enums import NotificationType
 
 class Notifications(Base):
     __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint("dedupe_key", name="uq_notifications_dedupe_key"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     # user id of the person who is going to consume this notification
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -31,6 +35,10 @@ class Notifications(Base):
         quote=True,
     )
     notice: Mapped[JSON] = mapped_column(JSON, nullable=True)
+    # Natural key of the event, i.e. "like:<post_id>:<author_user_id>". Unique,
+    # so a retried job or a like/unlike/like burst creates one notification.
+    # NULL for notifications that may legitimately repeat (system messages).
+    dedupe_key: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         "created_at", TIMESTAMP, default=datetime_utc
     )
