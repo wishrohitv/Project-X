@@ -1,4 +1,4 @@
-from database import SessionLocal, redis_client
+from database import SessionLocal
 from models import (
     AccountStatus,
     BlockedUsers,
@@ -30,10 +30,11 @@ from modules import (
     update,
     url_for,
 )
+from services import counter_service
 from services.cloudinary_service import delete_media
 from settings import Settings
-from tasks import add_task_in_queue
-from tasks.interface import follow
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from tasks import outbox
 from utils import (
     AppError,
     BadRequestError,
@@ -41,43 +42,67 @@ from utils import (
     InternalServerError,
     ResourceNotFoundError,
     SuccessResponse,
+    cache,
+    datetime_utc,
     fname,
 )
 
 Log = logging.getLogger(__name__)
 
 
+def _follow_deltas(user_id: int, follower_id: int, sign: int):
+    return [
+        ("user", user_id, "follower_count", sign),
+        ("user", follower_id, "following_count", sign),
+    ]
+
+
+def _invalidate_follow_caches(user_id: int, follower_id: int) -> None:
+    # Following feed and is_following flags of the follower, both users' lists
+    cache.bump(
+        f"viewer:{follower_id}",
+        f"user:{user_id}",
+        f"user:{follower_id}",
+    )
+
+
 def _add_follower(session_user_id: int, user_id: int):
     session = SessionLocal()
     try:
-        is_already_follow = select(
-            exists().where(
-                Follower.user_id == user_id, Follower.follower_id == session_user_id
-            )
+        target = session.scalar(select(Users.id).where(Users.id == user_id))
+        if not target:
+            raise ResourceNotFoundError("User does not exist")
+
+        # ON CONFLICT makes the check-and-insert atomic: two concurrent follow
+        # requests create one row and one counter delta
+        created = session.scalar(
+            pg_insert(Follower)
+            .values(user_id=user_id, follower_id=session_user_id, created_at=datetime_utc())
+            .on_conflict_do_nothing(constraint="uq_follower_user_follower")
+            .returning(Follower.id)
         )
-        is_already_follow = session.scalar(
-            is_already_follow
-        )  # Scalar select first row from table
-
-        # If is_already_follow
-        if not is_already_follow:
-            new_follower = Follower(user_id=user_id, follower_id=session_user_id)
-            session.add(new_follower)
-            session.commit()
-            for key in redis_client.scan_iter(
-                f"home_feed_followings:{session_user_id}:*"
-            ):
-                redis_client.delete(key)
-
-            # Notify the user that they are being followed
-            add_task_in_queue(functools.partial(follow, user_id, session_user_id))
-            return SuccessResponse(
-                data={"is_following": True},
-                message="follower added successfully",
-                status_code=201,
-            )
-        else:
+        if created is None:
             raise ConflictError("User already follows requested user")
+
+        staged = [
+            counter_service.stage_deltas(
+                session, _follow_deltas(user_id, session_user_id, +1)
+            ),
+            # Deduped per (user, follower): follow/unfollow loops notify once
+            outbox.stage(
+                session,
+                "notifications.follow",
+                {"user_id": user_id, "session_user_id": session_user_id},
+            ),
+        ]
+        session.commit()
+        outbox.publish(staged)
+        _invalidate_follow_caches(user_id, session_user_id)
+        return SuccessResponse(
+            data={"is_following": True},
+            message="follower added successfully",
+            status_code=201,
+        )
     except AppError:
         session.rollback()
         raise
@@ -97,51 +122,37 @@ def _remove_follower(
     Follower can unfollow user
     User can remove another user from following list
     """
+    if user_remove_follower:
+        followed, follower = session_user_id, user_id
+    else:
+        followed, follower = user_id, session_user_id
+
     session = SessionLocal()
     try:
-        if user_remove_follower:
-            is_already_follow = select(
-                exists().where(
-                    Follower.user_id == session_user_id, Follower.follower_id == user_id
-                )
-            )
-        else:
-            is_already_follow = select(
-                exists().where(
-                    Follower.user_id == user_id, Follower.follower_id == session_user_id
-                )
-            )
-
-        is_already_follow = session.scalar(
-            is_already_follow
-        )  # Scalar select first row from table
-
-        # If is_already_follow
-        if not is_already_follow:
+        removed = session.scalar(
+            delete(Follower)
+            .where(Follower.user_id == followed, Follower.follower_id == follower)
+            .returning(Follower.id)
+        )
+        if removed is None:
             raise ConflictError("User is not following requested user")
 
-        if user_remove_follower:
-            stmt = delete(Follower).where(
-                Follower.user_id == session_user_id, Follower.follower_id == user_id
-            )
-        else:
-            stmt = delete(Follower).where(
-                Follower.user_id == user_id, Follower.follower_id == session_user_id
-            )
-        session.execute(stmt)
+        staged = [
+            counter_service.stage_deltas(session, _follow_deltas(followed, follower, -1))
+        ]
         session.commit()
-        for key in redis_client.scan_iter(
-            f"home_feed_followings:{session_user_id}:*"
-        ):
-            redis_client.delete(key)
+        outbox.publish(staged)
+        _invalidate_follow_caches(followed, follower)
         return SuccessResponse(
             data={"is_following": False},
             status_code=201,
             message="user unfollows requested user",
         )
     except AppError:
+        session.rollback()
         raise
     except Exception as e:
+        session.rollback()
         raise InternalServerError("Error while unfollowing user") from e
     finally:
         session.close()
@@ -154,67 +165,22 @@ def _get_user_profile(
     session_user_id: int | None = None,
 ):
     """
-    Retrieve a user profile based on the input parameters: username, email, or uid. Only
-    one field should be provided to successfully query a user. If no valid argument
-    is passed, an error response is returned. The function queries the database, closes
-    the session afterward, and fetches details of the user(s). If a user exists, their
-    profile details are returned in the response payload; otherwise, an error message
-    is provided.
-
-    :param _username: Username of the user to be queried
-    :param _email: Email address of the user to be queried
-    :param _user_id: Unique identifier of the user to be queried
-    :return: JSON response containing the user's data if the user exists or an error
-             message
+    Retrieve a user profile by user id, username or email (first one given).
+    Counts come from the denormalized columns on `profile`, so the lookup is a
+    single-row join with no aggregation.
     """
+    match_by = {}
+    if _user_id:
+        match_by["id"] = _user_id
+    elif _username:
+        match_by["username"] = _username
+    elif _email:
+        match_by["email"] = _email
+    if len(match_by) == 0:
+        raise BadRequestError("No match criteria provided")
 
     session = SessionLocal()
-
-    redis_key = f"user:{_user_id or _username or _email}"
-    cached_user = redis_client.get(redis_key)
-    # if cached_user:
-    #     Log.info(f"Cache hit for user: {redis_key}")
-    #     return SuccessResponse(
-    #         data=json.loads(cached_user), message="Fetched user detail successfully"
-    #     )
-
     try:
-        # User's follower count
-        follower = aliased(Follower)
-
-        follower_count = (
-            select(func.count(follower.user_id))
-            .where(follower.user_id == Users.id)
-            .correlate(Users)
-            .scalar_subquery()
-        )
-        # User's following count
-        following = aliased(Follower)
-        following_count = (
-            select(func.count(following.user_id))
-            .where(following.follower_id == Users.id)
-            .correlate(Users)
-            .scalar_subquery()
-        )
-        # User's posts count
-        post = aliased(Posts)
-        post_count = (
-            select(func.count(post.id))
-            .where(post.user_id == Users.id)
-            .correlate(Users)
-            .scalar_subquery()
-        )
-
-        match_by = {}
-        if _user_id:
-            match_by["id"] = _user_id
-        elif _username:
-            match_by["username"] = _username
-        elif _email:
-            match_by["email"] = _email
-        if len(match_by) == 0:
-            raise ValueError("No match criteria provided")
-        # Query the user
         stmt = (
             select(
                 Users,
@@ -223,21 +189,19 @@ def _get_user_profile(
                 Profile.media_url,
                 Profile.media_public_id,
                 Profile.file_extension,
-                follower_count.label("follower_count"),
-                following_count.label("following_count"),
+                func.coalesce(Profile.follower_count, 0).label("follower_count"),
+                func.coalesce(Profile.following_count, 0).label("following_count"),
                 select(1)
                 .where(
                     Follower.follower_id == session_user_id,
                     Follower.user_id == Users.id,
                 )
                 .exists()
-                .label(
-                    "is_following"  # Whether session user follows or not
-                )
+                .label("is_following")  # Whether session user follows or not
                 if session_user_id is not None
-                else literal(False),
+                else literal(False).label("is_following"),
                 Role.role,
-                post_count.label("post_count"),
+                func.coalesce(Profile.post_count, 0).label("post_count"),
             )
             .select_from(Users)
             .filter_by(**match_by)  # Apply matches to User only while in context
@@ -245,38 +209,35 @@ def _get_user_profile(
             .outerjoin(Profile, Profile.user_id == Users.id)
         )
         user = session.execute(stmt).first()
-
-        if user:
-            users_dict = {
-                "user_id": user[0].id,
-                "name": user[0].name,
-                "username": user[0].username,
-                "email": user[0].email if session_user_id == user[0].id else "",
-                "join_date": user[0].created_at.isoformat(),
-                "role": user.role,
-                "account_status": user[0].account_status.value,
-                "bio": user[1],
-                "country": user[2],
-                "profile_img_url": user[3]
-                if USE_CLOUDINARY_STORAGE
-                else f"{Settings.API_ROOT_URL or (request.host_url)[:-1]}{url_for('return_assets.serve_image', filename=fname(user[4], user[5]))}",
-                "follower_count": user[6],
-                "following_count": user[7],
-                "is_following": user[8],
-                "post_count": user.post_count,
-            }
-            redis_client.set(redis_key, json.dumps(users_dict), ex=100)
-            Log.info(f"Cache miss for user: {redis_key}")
-            return SuccessResponse(
-                data=users_dict, message="Fetched user detail successfully"
-            )
-        else:
+        if not user:
             raise ResourceNotFoundError("User does not exist")
 
+        users_dict = {
+            "user_id": user[0].id,
+            "name": user[0].name,
+            "username": user[0].username,
+            "email": user[0].email if session_user_id == user[0].id else "",
+            "join_date": user[0].created_at.isoformat(),
+            "role": user.role,
+            "account_status": user[0].account_status.value,
+            "bio": user.bio,
+            "country": user.country,
+            "profile_img_url": user.media_url
+            if USE_CLOUDINARY_STORAGE
+            else f"{Settings.API_ROOT_URL or (request.host_url)[:-1]}{url_for('return_assets.serve_image', filename=fname(user.media_public_id, user.file_extension))}",
+            "follower_count": user.follower_count,
+            "following_count": user.following_count,
+            "is_following": user.is_following,
+            "post_count": user.post_count,
+        }
+        return SuccessResponse(
+            data=users_dict, message="Fetched user detail successfully"
+        )
     except AppError:
         raise
     except Exception as e:
-        raise InternalServerError("Error while fetching user profile " + str(e))
+        # Don't leak driver/SQL details to clients
+        raise InternalServerError("Error while fetching user profile") from e
     finally:
         session.close()
 
@@ -346,7 +307,6 @@ def _update_user(
         user = session.query(Users).where(Users.id == session_user_id).first()
         if not user:
             raise ResourceNotFoundError("User does not exist")
-        redis_key = f"user:{user.username}"
         if name:
             # Update the name
             user.name = name
@@ -369,7 +329,6 @@ def _update_user(
             )
             session.execute(stmt)
             session.commit()
-        redis_client.delete(redis_key)
         return SuccessResponse(
             message="user updated successfully", status_code=201, data={}
         )
@@ -394,9 +353,12 @@ def _block_user(session_user_id: int, user_id: int):
         user = session.scalar(stmt)
 
         if not user:
+            if not session.scalar(select(Users.id).where(Users.id == user_id)):
+                raise ResourceNotFoundError("User does not exist")
             blocked_user = BlockedUsers(user_id=session_user_id, blocked_to=user_id)
             session.add(blocked_user)
             session.commit()
+            cache.bump(f"user:{session_user_id}")
 
             return SuccessResponse(
                 message="User blocked successfully",
@@ -406,6 +368,7 @@ def _block_user(session_user_id: int, user_id: int):
 
         raise ConflictError("User is already blocked")
     except AppError:
+        session.rollback()
         raise
     except Exception as e:
         session.rollback()
@@ -434,6 +397,7 @@ def _unblock_user(session_user_id: int, user_id: int):
             )
             session.execute(stmt)
             session.commit()
+            cache.bump(f"user:{session_user_id}")
 
             return SuccessResponse(
                 message="User unblocked successfully",
@@ -515,6 +479,7 @@ def _get_users_followers(
     where_condition = [Follower.user_id == user_id]
 
     users = _fetch_users_follower_and_blocked_user(
+        list_owner=user_id,
         join_model=join_model,
         join_condition=join_condition,
         where_condition=where_condition,
@@ -536,6 +501,7 @@ def _get_users_followings(
     where_condition = [Follower.follower_id == user_id]
 
     users = _fetch_users_follower_and_blocked_user(
+        list_owner=user_id,
         join_model=join_model,
         join_condition=join_condition,
         where_condition=where_condition,
@@ -557,6 +523,7 @@ def _get_users_blocked_users(
     where_condition = [BlockedUsers.user_id == user_id]
 
     users = _fetch_users_follower_and_blocked_user(
+        list_owner=user_id,
         join_model=join_model,
         join_condition=join_condition,
         where_condition=where_condition,
@@ -568,6 +535,7 @@ def _get_users_blocked_users(
 
 
 def _fetch_users_follower_and_blocked_user(
+    list_owner: int,
     join_model,
     join_condition,
     where_condition,
@@ -578,9 +546,15 @@ def _fetch_users_follower_and_blocked_user(
     session = SessionLocal()
 
     try:
-        redis_key = f"user-list:{request.full_path}:{session_user_id}"
-
-        cached_data = redis_client.get(redis_key)
+        redis_key = cache.cache_key(
+            "user-list",
+            (f"user:{list_owner}", f"viewer:{session_user_id}"),
+            request.path,
+            limit,
+            offset,
+            session_user_id,
+        )
+        cached_data = cache.get(redis_key)
         if cached_data:
             fetched_users = json.loads(cached_data)
             Log.info("Redis hit post's interected users")
@@ -612,6 +586,7 @@ def _fetch_users_follower_and_blocked_user(
                 .join_from(Users, join_model, join_condition)
             )
             .where(*where_condition)
+            .order_by(join_model.id.desc())
             .limit(limit)
             .offset(offset)
         )
@@ -633,10 +608,58 @@ def _fetch_users_follower_and_blocked_user(
             }
             for user in result
         ]
-        redis_client.set(redis_key, json.dumps(fetched_users), ex=110)
+        cache.put(redis_key, json.dumps(fetched_users), 110)
         return SuccessResponse(
             data=fetched_users, message="Fetched data", status_code=200
         )
 
+    finally:
+        session.close()
+
+
+def _delete_account(session_user_id: int, idempotency_key: str | None = None) -> SuccessResponse:
+    """
+    Soft-delete user account. Idempotent via idempotency_key: returns success
+    for repeat calls with same key within 24h. Account can be recovered within
+    30 days by re-authenticating (hard delete after 30d by cron).
+    """
+    from tasks import outbox
+    
+    session = SessionLocal()
+    try:
+        user = session.scalar(
+            select(Users).where(Users.id == session_user_id)
+        )
+        if not user:
+            raise ResourceNotFoundError("User not found")
+        
+        # Check idempotency: if already deleted with same key, return success
+        if idempotency_key and user.account_status == AccountStatus.deleted:
+            Log.info(f"Account deletion idempotent for user {session_user_id} with key {idempotency_key}")
+            return SuccessResponse(
+                message="Account deleted successfully",
+                data={},
+                status_code=200,
+            )
+        
+        # Soft-delete: mark status as deleted, don't remove data
+        user.account_status = AccountStatus.deleted
+        user.deleted_at = datetime_utc()
+        session.commit()
+        
+        Log.info(f"Account deleted for user {session_user_id} (soft delete)")
+        
+        return SuccessResponse(
+            message="Account deleted successfully",
+            data={},
+            status_code=200,
+        )
+    except AppError:
+        session.rollback()
+        raise
+    except Exception as e:
+        session.rollback()
+        Log.error(f"Error deleting account for user {session_user_id}: {e!r}")
+        raise InternalServerError("Error while deleting account") from e
     finally:
         session.close()

@@ -6,6 +6,7 @@ from models import (
     Likes,
     Posts,
     Profile,
+    ReactionType,
     Reposts,
     Users,
 )
@@ -214,19 +215,15 @@ def _trending_people_rows(session, session_user_id: int | None, limit: int):
         .group_by(Follower.user_id)
         .subquery()
     )
-    all_followers = (
-        select(Follower.user_id.label("user_id"), func.count().label("n"))
-        .group_by(Follower.user_id)
-        .subquery()
-    )
-
     liked = aliased(Posts)
     likes_received = (
         select(liked.user_id.label("user_id"), func.count().label("n"))
         .select_from(Likes)
         .join(liked, liked.id == Likes.post_id)
         .where(
-            Likes.created_at >= since,
+            # A dislike switched to a like counts from the switch
+            func.coalesce(Likes.updated_at, Likes.created_at) >= since,
+            Likes.reaction == ReactionType.like,  # dislikes don't make anyone trend
             Likes.user_id != liked.user_id,
             liked.is_deleted.is_(False),
             liked.visibility.is_(True),
@@ -273,7 +270,8 @@ def _trending_people_rows(session, session_user_id: int | None, limit: int):
         + _REPOST_WEIGHT * func.coalesce(reposts_received.c.n, 0)
         + _LIKE_WEIGHT * func.coalesce(likes_received.c.n, 0)
     ).label("score")
-    follower_count = func.coalesce(all_followers.c.n, 0).label("follower_count")
+    # Denormalized column instead of a GROUP BY over the whole follower table
+    follower_count = func.coalesce(Profile.follower_count, 0).label("follower_count")
 
     if session_user_id:
         is_following = exists(
@@ -300,7 +298,6 @@ def _trending_people_rows(session, session_user_id: int | None, limit: int):
         .select_from(Users)
         .outerjoin(Profile, Profile.user_id == Users.id)
         .outerjoin(new_followers, new_followers.c.user_id == Users.id)
-        .outerjoin(all_followers, all_followers.c.user_id == Users.id)
         .outerjoin(likes_received, likes_received.c.user_id == Users.id)
         .outerjoin(reposts_received, reposts_received.c.user_id == Users.id)
         .outerjoin(responses_received, responses_received.c.user_id == Users.id)

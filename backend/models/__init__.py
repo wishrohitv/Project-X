@@ -6,10 +6,11 @@ from .category import Category
 from .collection_data import CollectionData
 from .collections import Collections
 from .endpoint import Endpoint
-from .enums import AccountStatus, AgeRating
+from .enums import AccountStatus, AgeRating, NotificationType, ReactionType
 from .follower import Follower
 from .likes import Likes
 from .notification import Notifications
+from .outbox import CounterFlushBatch, OutboxEvent
 from .posts import Posts
 from .profile import Profile
 from .reported_posts import ReportedPosts
@@ -41,4 +42,8 @@ __all__ = (
     "ReportedUsers",
     "Reposts",
     "Notifications",
+    "NotificationType",
+    "ReactionType",
+    "OutboxEvent",
+    "CounterFlushBatch",
 )

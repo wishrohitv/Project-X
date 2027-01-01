@@ -452,6 +452,18 @@ class API_ENDPOINTS:
         methods=["GET"],
         partial_access=True,
     )
+    post_dislike = RouteAccess(
+        # Dislike a post (switches an existing like to a dislike)
+        route_name="/posts/<int:post_id>/dislike",
+        role_permission=[ROLE.SUPER_ADMIN, ROLE.MODERATOR, ROLE.USER],
+        methods=["POST"],
+    )
+    post_dislike_undo = RouteAccess(
+        # Remove a dislike
+        route_name="/posts/<int:post_id>/dislike",
+        role_permission=[ROLE.SUPER_ADMIN, ROLE.MODERATOR, ROLE.USER],
+        methods=["DELETE"],
+    )
 
     @property
     def api_endpoints(self) -> dict[str, RouteAccess]:

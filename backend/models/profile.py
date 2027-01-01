@@ -8,6 +8,7 @@ from modules import (
     String,
     mapped_column,
     relationship,
+    text,
 )
 
 from .base import Base
@@ -24,6 +25,19 @@ class Profile(Base):
     file_type: Mapped[str] = mapped_column(String(8), nullable=True)
     file_extension: Mapped[str] = mapped_column(String(5), nullable=True)
     country: Mapped[str] = mapped_column(String(40))
+
+    # Denormalized counters, kept here rather than on `users` so follow and
+    # post activity never writes the row every authenticated request reads.
+    # Written only by the counter flush and reconciliation jobs.
+    post_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    follower_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    following_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
 
     def __repr__(self) -> str:
         return f"""

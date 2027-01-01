@@ -1,5 +1,7 @@
 from modules import (
     JSONB,
+    Index,
+    Integer,
     TIMESTAMP,
     Enum,
     ForeignKey,
@@ -11,6 +13,7 @@ from modules import (
     mapped_column,
     relationship,
 )
+from sqlalchemy import text as sa_text
 from utils import datetime_utc
 
 from .base import Base
@@ -26,6 +29,11 @@ class Posts(Base):
     """
 
     __tablename__ = "posts"
+    __table_args__ = (
+        # Reply/quote counts and reply lists look posts up by parent
+        Index("ix_posts_parent_post_id", "parent_post_id"),
+        Index("ix_posts_user_id", "user_id"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     text: Mapped[str] = mapped_column(String(500), nullable=True)
@@ -51,6 +59,31 @@ class Posts(Base):
     )  # usernames of users who is being replied to this post i.e. ['user1', 'user2']
 
     is_template: Mapped[bool] = mapped_column(default=False, nullable=False)
+
+    # Denormalized engagement counters. Written only by the counter flush job
+    # (tasks/jobs/counters.py) and the reconciliation job, never by request
+    # handlers. See docs/adr-001-denormalized-counters.md for definitions.
+    like_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sa_text("0")
+    )
+    dislike_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sa_text("0")
+    )
+    repost_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sa_text("0")
+    )
+    bookmark_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sa_text("0")
+    )
+    # Public, non-deleted replies (is_reply=True) pointing at this post
+    reply_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sa_text("0")
+    )
+    # Public, non-deleted quotes (is_reply=False) pointing at this post
+    quote_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sa_text("0")
+    )
+
     is_deleted: Mapped[bool] = mapped_column(default=False, nullable=False)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(
         TIMESTAMP(timezone=True),
