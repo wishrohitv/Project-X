@@ -86,7 +86,7 @@ def get_profile_image(username):
     return make_response(
         {
             "profile_img": url_for(
-                "profile_image.serve_image", filename=username, _external=True
+                "return_assets.serve_image", filename=username, _external=True
             )
         },
         200,

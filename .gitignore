@@ -4,10 +4,10 @@
 **/.venv
 **/venv
 **/.ruff_cache
+**/.pytest_cache
 
 TODO
 
-tests
 frontend
 
 # test files

@@ -1,4 +1,5 @@
 from typing import Any
+from uuid import uuid4
 
 from modules import datetime, jwt, timedelta
 from settings import Settings
@@ -23,7 +24,10 @@ def generate_jwt_token(user_data: dict[str, Any], hash_key: str, expire_in_minut
     current_time = datetime.now() + timedelta(minutes=expire_in_minute)
     unix_timestamp = current_time.timestamp()  # expiry time
 
-    payload = {"payload": user_data, "exp": int(unix_timestamp)}
+    # jti makes every token unique. Without it two tokens issued in the same
+    # second were identical, so refresh-token rotation handed back the token
+    # it had just revoked.
+    payload = {"payload": user_data, "exp": int(unix_timestamp), "jti": uuid4().hex}
 
     token = jwt.encode(payload, hash_key, algorithm="HS256")
     return token

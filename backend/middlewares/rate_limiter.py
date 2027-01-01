@@ -20,14 +20,20 @@ def rate_limiter_middleware(
     def route_funtion(func):
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
+            if not Settings.RATE_LIMIT_ENABLED:
+                return func(*args, **kwargs)
             key = f"rate_limit_endpoint:{request.path}:{request.remote_addr}"
-            count = redis_client.incr(key)
-            ttl = redis_client.ttl(key)
-            if count == 1:
-                redis_client.expire(key, period)
+            # Create the key with its TTL atomically. INCR followed by EXPIRE
+            # left a key without TTL (a permanent lockout) if the process died
+            # in between.
+            pipe = redis_client.pipeline(transaction=True)
+            pipe.set(key, 0, ex=period, nx=True)
+            pipe.incr(key)
+            pipe.ttl(key)
+            _, count, ttl = pipe.execute()
             if int(count) > limit:
                 if exponential:
-                    redis_client.expire(key, ttl + period)
+                    redis_client.expire(key, max(int(ttl), 0) + period)
                 raise RateLimitExceededError(
                     f"Rate limit exceeded for endpoint {request.path if Settings.DEBUG else ''}, try after {redis_client.ttl(key)} seconds"
                 )

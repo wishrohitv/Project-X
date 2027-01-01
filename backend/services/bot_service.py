@@ -138,7 +138,7 @@ def gemini_agent(
             )
 
         interaction = client.interactions.create(
-            model=Settings.GEMINI_MODEL_NAME or "gemini-2.5-flash",
+            model=Settings.GEMINI_MODEL_NAME or "gemini-3.8-flash",
             previous_interaction_id=interaction.id,
             environment=interaction.environment_id,
             input=function_results,

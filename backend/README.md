@@ -134,12 +134,18 @@ The API is versioned under `/api/v1`. The endpoint permissions are defined in [c
 - `DELETE /api/v1/posts/<int:post_id>` — Delete a post.
 - `POST /api/v1/posts/<int:post_id>/repost` — Repost a post.
 - `DELETE /api/v1/posts/<int:post_id>/repost` — Undo a repost.
-- `POST /api/v1/posts/<int:post_id>/like` — Like a post.
+- `POST /api/v1/posts/<int:post_id>/like` — Like a post (switches a dislike to a like).
 - `DELETE /api/v1/posts/<int:post_id>/like` — Remove a like.
+- `POST /api/v1/posts/<int:post_id>/dislike` — Dislike a post (switches a like to a dislike).
+- `DELETE /api/v1/posts/<int:post_id>/dislike` — Remove a dislike.
 - `POST /api/v1/posts/<int:post_id>/bookmark` — Bookmark a post.
 - `DELETE /api/v1/posts/<int:post_id>/bookmark` — Remove a bookmark.
 - `POST /api/v1/posts/<int:post_id>/template` — Mark a post as a meme template.
 - `DELETE /api/v1/posts/<int:post_id>/template` — Unmark a meme template.
+
+Like, dislike, bookmark, repost and template endpoints are idempotent: `POST`
+sets the state and `DELETE` clears it (they used to toggle on either method).
+Reaction endpoints return `{"reaction": "like"|"dislike"|null, "is_liked", "is_disliked"}`.
 - `POST /api/v1/posts/<int:post_id>/report` — Report a post.
 - `POST /api/v1/posts/<int:post_id>/report-inspector` — Inspect a post report (moderator/admin).
 
@@ -179,6 +185,8 @@ The API is versioned under `/api/v1`. The endpoint permissions are defined in [c
 - List endpoints generally use `limit` and `offset`; feed and user-list endpoints reject invalid limits, and search/trending endpoints cap pagination at 10.
 - Post and feed responses now expose `parent_post_id` for non-reply posts with a parent relationship; reply posts return `null` for this field.
 - User profile responses include the user's total post count, and a user's posts view excludes replies.
+- Post objects include `like_count`, `dislike_count`, `repost_count`, `bookmark_count`, `replies_count`, `quote_count` and the viewer's `reaction` (`like`, `dislike` or `null`) with `is_liked` / `is_disliked`. Counts are stored columns updated by background jobs, so they trail a write by a few seconds. See [docs/adr-001-denormalized-counters.md](docs/adr-001-denormalized-counters.md).
+- `order_by=popular` orders by like count.
 - Errors are returned as JSON with `code`, `error`, and `description` fields.
 
 Refer to the route handlers under [routes/v1](routes/v1) and the permission registry under [config/endpoints_permission.py](config/endpoints_permission.py) for exact request and response details.
@@ -193,9 +201,36 @@ The app exposes SocketIO events (namespace `/notifications`). See [services/sock
 - Use Redis locally to test realtime features and background tasks.
 - Write small, focused migrations; use `--autogenerate` as a starting point and review diffs.
 
+## Background worker
+
+Jobs (counter updates, notifications, the bot) run on a Redis-backed queue
+(`tasks/`). By default the web process runs worker threads itself
+(`WORKER_IN_PROCESS=true`). In production run the worker separately:
+
+```bash
+WORKER_IN_PROCESS=false gunicorn -w 4 -b 0.0.0.0:5000 -k gevent wsgi:app
+python -m tasks.worker --concurrency 4
+```
+
+The worker stops gracefully on SIGTERM. Failed jobs retry with backoff and end
+up in the dead-letter list after `JOB_MAX_ATTEMPTS`. Inspect or replay them with
+`tasks.get_queue().dead_jobs()` / `.retry_dead()`.
+
 ## Tests
 
-There are lightweight tests under the `tests/` folder. Run them with your preferred test runner (e.g., `pytest`).
+The suite needs a disposable PostgreSQL database; it drops and recreates the
+schema, so never point it at real data. Redis is faked in memory unless
+`TEST_REDIS_URL` is set.
+
+```bash
+pip install -r requirements-dev.txt
+docker run -d --rm --name px-test-pg -e POSTGRES_PASSWORD=test -e POSTGRES_DB=px_test \
+    -p 127.0.0.1:55432:5432 postgres:16-alpine
+TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:55432/px_test pytest tests
+```
+
+`STRICT_ROUTE_COVERAGE=1` fails the run if any registered route was not
+requested by a test.
 
 ## Contributing
 
