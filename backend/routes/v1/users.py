@@ -27,6 +27,7 @@ from repository.user_repository import (
 )
 from services.cloudinary_service import upload_media
 from utils import (
+    read_pagination,
     BadRequestError,
     ConflictError,
     ForbiddenError,
@@ -243,11 +244,8 @@ def send_avatar_url(username: str):
 def get_user_followers(logged_user: LoggedUser, *args, **kwargs):
     session_user_id = logged_user.user_id
     user_id = kwargs["user_id"]
-    offset = request.args.get("offset", type=int, default=0)
-    limit = request.args.get("limit", type=int, default=10)
+    limit, offset = read_pagination()
 
-    if limit == 0 or limit > 30:
-        raise BadRequestError("Invalid limit")
     return _get_users_followers(
         user_id,
         session_user_id,
@@ -265,11 +263,8 @@ def get_user_followers(logged_user: LoggedUser, *args, **kwargs):
 def get_user_followings(logged_user: LoggedUser, *args, **kwargs):
     session_user_id = logged_user.user_id
     user_id = kwargs["user_id"]
-    offset = request.args.get("offset", type=int, default=0)
-    limit = request.args.get("limit", type=int, default=10)
+    limit, offset = read_pagination()
 
-    if limit == 0 or limit > 30:
-        raise BadRequestError("Invalid limit")
     return _get_users_followings(
         user_id,
         session_user_id,
@@ -289,11 +284,8 @@ def get_user_blocked_users(logged_user: LoggedUser, *args, **kwargs):
     user_id = kwargs["user_id"]
     if user_id != session_user_id:
         raise ForbiddenError("You can only view your own blocked list")
-    offset = request.args.get("offset", type=int, default=0)
-    limit = request.args.get("limit", type=int, default=10)
+    limit, offset = read_pagination()
 
-    if limit == 0 or limit > 30:
-        raise BadRequestError("Invalid limit")
     return _get_users_blocked_users(
         user_id,
         session_user_id,
